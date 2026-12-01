@@ -298,6 +298,90 @@ func (s *server) handleProSiteObjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, results)
 }
 
+// handleProAccountGroup serves GET /api/v1/account-groups/{id}. Jamf answers a missing group with INVALID_ID.
+//
+// Doc URL: https://developer.jamf.com/jamf-pro/reference/get_v1-account-groups-id
+func (s *server) handleProAccountGroup(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBearer(w, r) {
+		return
+	}
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	storedGroup, ok := s.groups[id]
+	if !ok {
+		writeProError(w, http.StatusNotFound, "INVALID_ID", fmt.Sprintf("Unable to find account group with ID %d", id))
+		return
+	}
+	accountGroup := jamf.ProAccountGroup{Name: storedGroup.Name}
+	for _, member := range storedGroup.Members {
+		accountGroup.Members = append(accountGroup.Members, jamf.ProAccount{ID: member.ID, Username: member.Name})
+	}
+	writeJSON(w, http.StatusOK, accountGroup)
+}
+
+// handleProDeleteAccount serves DELETE /api/v1/accounts/{id}. Jamf answers a missing account with INVALID_ID.
+//
+// Doc URL: https://developer.jamf.com/jamf-pro/reference/delete_v1-accounts-id
+func (s *server) handleProDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBearer(w, r) {
+		return
+	}
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.accounts[id]; !ok {
+		writeProError(w, http.StatusNotFound, "INVALID_ID", fmt.Sprintf("User account with ID %d does not exist", id))
+		return
+	}
+	delete(s.accounts, id)
+	s.accountList = deleteByID(s.accountList, id, func(account *jamf.UserAccount) int { return account.ID })
+	s.removeAccountFromAllGroupsLocked(id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleProDeleteUser serves DELETE /api/v1/users/{id}. Jamf answers a missing user with NOT_FOUND.
+//
+// Doc URL: https://developer.jamf.com/jamf-pro/reference/delete_v1-users-id
+func (s *server) handleProDeleteUser(w http.ResponseWriter, r *http.Request) {
+	if !s.requireBearer(w, r) {
+		return
+	}
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[id]; !ok {
+		writeProError(w, http.StatusNotFound, "NOT_FOUND", "User not found")
+		return
+	}
+	delete(s.users, id)
+	s.userList = deleteByID(s.userList, id, func(user *jamf.User) int { return user.ID })
+	s.removeUserFromAllUserGroupsLocked(id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeProError writes the error body Jamf Pro API endpoints return.
+func writeProError(w http.ResponseWriter, status int, code, description string) {
+	writeJSON(w, status, map[string]any{"httpStatus": status, "errors": []map[string]string{
+		{"code": code, "description": description},
+	}})
+}
+
 // siteObjectsLocked returns the users of a site and the user groups it owns, none
 // for an unknown site. Assumes the caller already holds s.mu.
 func (s *server) siteObjectsLocked(siteID int) []siteObject {

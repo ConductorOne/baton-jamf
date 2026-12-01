@@ -22,7 +22,7 @@ Requires Jamf Pro 11.26.0 or later (`GET /api/v1/users` was added in 11.26.0). M
 Pick one method with `--auth-method`:
 
 - `username-password` (default): a local Jamf Pro account, set with `--username` and `--password`. The connector exchanges them for a short-lived bearer token and requests a new one shortly before it expires.
-- `api-client`: a Jamf Pro API client, set with `--jamf-client-id` and `--jamf-client-secret`. Assign the client API roles that carry the privileges below.
+- `api-client`: a Jamf Pro API client, set with `--jamf-client-id` and `--jamf-client-secret`. Assign the client API roles that carry the privileges below. An API client can't hold the Administrator privilege set, even with every privilege, so it can't grant the `Administrator`, `Auditor` or `Enrollment Only` roles or add members to admin groups that use them; use `username-password` with an Administrator account for those.
 
 Each method's flags are required only when that method is selected.
 
@@ -41,23 +41,30 @@ The Administrator privilege set covers everything. For least privilege, grant:
 | Sync managed devices (opt-in) | `Read Computers`, `Read Mobile Devices` |
 | Create/delete users | `Create User` and `Read User` (the connector reads the user back after creating); `Delete User` |
 | Create/delete user accounts | `Create Accounts` and `Read Accounts`; `Delete Accounts` |
-| Group Grant/Revoke (`userAccount` principal) | `Read Accounts`, `Update Accounts` |
+| Group Grant/Revoke (`userAccount` principal) | `Read Accounts`, `Update Accounts`, `Read Account Groups` |
 | Role Grant/Revoke (`userAccount`/`group` principal) | `Read Accounts`, `Update Accounts` (`Read API Roles` is not needed for writes) |
 | User Group Grant/Revoke (static group) | `Read Static User Groups`, `Update Static User Groups` |
 | Site Grant/Revoke (`user` principal) | `Read User`, `Update User` |
 | Managed Device Grant/Revoke | Computers: `Read Computers`, `Update Computers`, `Read User`. Mobile devices: `Read Mobile Devices`, `Update Mobile Devices`, `Read User`, plus `Assign Users to Mobile Devices` to Grant (clearing the assignee on Revoke doesn't need it) |
 
-`Read Accounts`/`Create Accounts`/`Update Accounts`/`Delete Accounts` cover both admin user accounts and admin groups — Jamf has no separate privilege for account groups. Every write path reads the object first, so each `Update` privilege above needs its `Read` counterpart too.
+`Read Accounts`/`Create Accounts`/`Update Accounts`/`Delete Accounts` cover both admin user accounts and admin groups; reading a group's members for Group Grant/Revoke needs `Read Account Groups`. Every write path reads the object first, so each `Update` privilege above needs its `Read` counterpart too.
+
+Without the Administrator privilege set, Jamf only lets an account or API client hand out privileges it holds itself:
+
+- Granting or revoking an `Administrator`, `Auditor` or `Enrollment Only` role, and adding or removing a member of a group that has one of them, need the Administrator privilege set, which an API client can't hold.
+- Changing a `Custom` account or group, including adding or removing a group member, needs every privilege it holds, including `Read License Information`, which every `Custom` set keeps.
+- Deleting an account needs neither.
 
 A missing privilege fails the sync or the operation with a permission error.
 
 Group Grant/Revoke adds or removes a `userAccount` from an admin account
-group's member list. A group with no members cannot receive its first member
-through the connector, and Revoke on such a group returns a retryable error
-instead of reporting success. Only Group Access
+group's member list. It also needs `Read Account Groups`, and fails with a
+permission error without it. Only Group Access
 accounts can usefully be granted membership — a Full or Site Access account's
 rights come from its own `privilege_set`, not its groups, so Grant rejects
-adding one (membership grants it nothing). Do not use Grant/Revoke on
+adding one (membership grants it nothing). For accounts C1 creates, set the
+`access_level` profile field to `Group Access` (see account creation below).
+Do not use Grant/Revoke on
 directory (LDAP) groups: their membership is managed by the directory and the
 connector does not detect them.
 
@@ -112,32 +119,35 @@ Requests per full sync:
 
 Validation adds one request, plus one token request per new process (each Lambda container) and each time the token expires. Most SDK calls make one request; the largest is a `role` grants page of accounts, which reads each one's details (up to 11). A group or user group detail comes back whole, so that read grows with the size of the group. For example, 50,000 users, 1,000 accounts, 50 groups, 200 user groups, 20 sites holding the users and 20,000 devices come to roughly 1,800 requests; sync time is about that count times the instance's API response time.
 
-## Jamf Pro console admin account creation (`userAccount`)
+## Account creation
 
-When `--create-account-resource-type=userAccount`, a created account is
-`Enabled` with `Full Access`, and its `privilege_set` profile field controls
-its access level: `Administrator`, `Auditor` (the default), `Enrollment Only`,
-or `Custom`. A random password is generated and returned once, as plaintext,
-in the provisioning response — the connector does not store it.
+`--create-account-resource-type` (`$BATON_CREATE_ACCOUNT_RESOURCE_TYPE`) picks
+the account type C1 creates: `user` (default, directory users) or
+`userAccount` (Jamf Pro console admins). New accounts are enabled. A
+`userAccount` gets a random password, returned once, as plaintext; a `user` has no password.
 
-For `Custom`, set at least one of the following profile fields to a list of
-Jamf privilege names for that category — the connector rejects the request
-otherwise, since a `Custom` account with no privileges at all would have no
-access:
+The login is required, and so is `access_level` for a `userAccount`. All other profile fields are optional:
 
-- `privileges_jss_objects`
-- `privileges_jss_settings`
-- `privileges_jss_actions`
-- `privileges_recon`
-- `privileges_casper_admin`
-- `privileges_casper_remote`
-- `privileges_casper_imaging`
+| Field | Account type | Values | If empty |
+| :--- | :--- | :--- | :--- |
+| `full_name` | Both | Any text | Not set |
+| `email` | Both | An email address | Not set |
+| `access_level` | `userAccount` | `"Full Access"` or `"Group Access"` | Required |
 
-Conversely, setting any of these fields when `privilege_set` is not `Custom`
-is also rejected — they only apply to `Custom` accounts.
+- `access_level` decides which grants work: `Group Access` for an account that
+  gets access from Jamf admin groups (grant the Group entitlement), `Full Access`
+  for an account that gets roles or privileges (grant the Role entitlement).
+- To give the account privileges or a privilege set, grant the Role entitlement
+  after the account exists. To add it to an admin group, grant the Group entitlement.
+- C1 refuses to create the account until `access_level` is mapped.
+- C1 mappings are CEL expressions, so a fixed value keeps its quotes, for example
+  `"Group Access"`. To choose it from what was requested, map `access_level` to
+  `requested_entitlement.app_resource_type.display_name == "Group" ? "Group Access" : "Full Access"`.
+- `access_level` is case-sensitive, and any other value fails the request before
+  it reaches Jamf.
 
-Privilege names are validated server-side by Jamf, not by this connector — an
-invalid name returns a Jamf API error rather than a local validation error.
+The privileges these need are in [Required Jamf privileges](#required-jamf-privileges).
+If Jamf rejects a request, the error carries Jamf's reason.
 
 # Getting Started
 

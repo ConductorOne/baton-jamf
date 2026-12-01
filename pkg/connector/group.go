@@ -13,8 +13,6 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/types/grant"
 	rs "github.com/conductorone/baton-sdk/pkg/types/resource"
 	"github.com/conductorone/baton-sdk/pkg/types/sessions"
-	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
-	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -171,13 +169,7 @@ func (g *groupResourceType) groupGrants(
 }
 
 // Grant adds principal (a Jamf admin account) to the static admin account
-// group backing entitlement's resource.
-//
-// An empty members read is treated as ambiguous and the write is aborted
-// outright (see below) rather than assumed to mean the group is genuinely
-// empty: an empty read for a populated group could not be reproduced during
-// testing, but it cannot be ruled out, and writing back an empty list would
-// silently wipe the group's real membership if it ever occurs.
+// group backing entitlement's resource. The write replaces the whole member list.
 func (g *groupResourceType) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
 	ctx = jamf.WithFreshReads(ctx)
 
@@ -186,20 +178,12 @@ func (g *groupResourceType) Grant(ctx context.Context, principal *v2.Resource, e
 		return nil, nil, err
 	}
 
-	current, annos, err := g.client.GetGroupDetails(ctx, groupID)
+	current, annos, err := g.readGroupMembers(ctx, groupID)
 	if err != nil {
 		if jamf.IsNotFoundError(err) {
 			return nil, nil, status.Errorf(codes.NotFound, "jamf-connector: grant group member: group %d not found", groupID)
 		}
 		return nil, nil, fmt.Errorf("jamf-connector: grant group member: %w", err)
-	}
-
-	if len(current.Members) == 0 {
-		ctxzap.Extract(ctx).Debug("jamf-connector: group returned no members on Grant; aborting without writing",
-			zap.Int("group_id", groupID))
-		return nil, nil, status.Errorf(codes.FailedPrecondition,
-			"jamf-connector: Jamf did not return any members for group %q, so the change was not applied: "+
-				"it is not possible to tell whether the group is really empty or Jamf returned an incomplete response", current.Name)
 	}
 
 	if slices.ContainsFunc(current.Members, func(m jamf.BaseType) bool { return m.ID == userID }) {
@@ -234,11 +218,7 @@ func (g *groupResourceType) Grant(ctx context.Context, principal *v2.Resource, e
 }
 
 // Revoke removes gr's principal (a Jamf admin account) from the static
-// admin account group backing gr's entitlement resource. An empty members
-// read is ambiguous in the same way as Grant (see above): rather than
-// reporting a principal that may still be a member as revoked, this returns
-// a retryable error so the platform retries instead of recording a false
-// success.
+// admin account group backing gr's entitlement resource.
 func (g *groupResourceType) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
 	ctx = jamf.WithFreshReads(ctx)
 
@@ -247,7 +227,7 @@ func (g *groupResourceType) Revoke(ctx context.Context, gr *v2.Grant) (annotatio
 		return nil, err
 	}
 
-	current, annos, err := g.client.GetGroupDetails(ctx, groupID)
+	current, annos, err := g.readGroupMembers(ctx, groupID)
 	if err != nil {
 		if jamf.IsNotFoundError(err) {
 			// The group has been deleted — a deleted group trivially has no
@@ -255,18 +235,6 @@ func (g *groupResourceType) Revoke(ctx context.Context, gr *v2.Grant) (annotatio
 			return annotations.New(&v2.GrantAlreadyRevoked{}), nil
 		}
 		return nil, fmt.Errorf("jamf-connector: revoke group member: %w", err)
-	}
-
-	if len(current.Members) == 0 {
-		// Same ambiguity as Grant: an empty read could be a genuinely empty
-		// group, or an unreproduced empty-members response. Reporting this as
-		// already-revoked would let a still-present member silently keep its
-		// access, so this never writes on this read and instead asks the
-		// platform to retry.
-		ctxzap.Extract(ctx).Debug("jamf-connector: group returned no members on Revoke; not revoking on an ambiguous read",
-			zap.Int("group_id", groupID))
-		return nil, status.Errorf(codes.Unavailable,
-			"jamf-connector: Jamf returned no members for group %q; not revoking on an ambiguous read", current.Name)
 	}
 
 	remaining := make([]jamf.BaseType, 0, len(current.Members))
@@ -289,6 +257,24 @@ func (g *groupResourceType) Revoke(ctx context.Context, gr *v2.Grant) (annotatio
 	}
 
 	return annos, nil
+}
+
+// readGroupMembers reads a group's members for Grant/Revoke, whose write replaces the whole list, from the
+// Jamf Pro API: the Classic read can return the list from before a write made seconds earlier.
+func (g *groupResourceType) readGroupMembers(ctx context.Context, groupID int) (*jamf.Group, annotations.Annotations, error) {
+	proGroup, annos, err := g.client.GetProAccountGroup(ctx, groupID)
+	if err != nil {
+		if status.Code(err) == codes.PermissionDenied {
+			return nil, nil, fmt.Errorf("read the members of group %d, which needs the Read Account Groups privilege: %w", groupID, err)
+		}
+		return nil, nil, err
+	}
+
+	group := &jamf.Group{BaseType: jamf.BaseType{ID: groupID, Name: proGroup.Name}}
+	for _, member := range proGroup.Members {
+		group.Members = append(group.Members, jamf.BaseType{ID: member.ID, Name: member.Username})
+	}
+	return group, annos, nil
 }
 
 func groupBuilder(client *jamf.Client, syncRoles, syncSites bool) *groupResourceType {

@@ -160,37 +160,6 @@
             "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 NotFound and 409 Conflict/AlreadyExists are treated as idempotent outcomes by callers)"
           }
         }
-      },
-      "delete": {
-        "operationId": "deleteUserById",
-        "summary": "Delete user",
-        "tags": [
-          "classic"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "id",
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; response body is not decoded by the connector"
-          },
-          "4XX": {
-            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 NotFound and 409 Conflict/AlreadyExists are treated as idempotent outcomes by callers)"
-          }
-        }
       }
     },
     "/JSSResource/users/name/{name}": {
@@ -392,37 +361,6 @@
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "Success; response body is not decoded by the connector"
-          },
-          "4XX": {
-            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 NotFound and 409 Conflict/AlreadyExists are treated as idempotent outcomes by callers)"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteAccountById",
-        "summary": "Delete admin account",
-        "tags": [
-          "classic"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "id",
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Success; response body is not decoded by the connector"
@@ -937,6 +875,40 @@
         }
       }
     },
+    "/api/v1/users/{id}": {
+      "delete": {
+        "operationId": "deleteProUser",
+        "summary": "Delete user",
+        "description": "https://developer.jamf.com/jamf-pro/reference/delete_v1-users-id. Needs the Delete User privilege.",
+        "tags": [
+          "pro"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "4XX": {
+            "description": "Error (401 triggers one token re-creation and retry; a 404 with the NOT_FOUND code means the user does not exist, which callers treat as already deleted; a 404 without it means this Jamf Pro version lacks the endpoint, so the client reports FailedPrecondition)"
+          }
+        }
+      }
+    },
     "/api/v1/accounts": {
       "get": {
         "operationId": "listProAccounts",
@@ -1012,6 +984,122 @@
           },
           "4XX": {
             "description": "Error (401 triggers one token re-creation and retry; 404 means this Jamf Pro version lacks the endpoint, so the client reports FailedPrecondition; 409 Conflict/AlreadyExists is treated as an idempotent outcome by callers)"
+          }
+        }
+      }
+    },
+    "/api/v1/accounts/{id}": {
+      "delete": {
+        "operationId": "deleteProAccount",
+        "summary": "Delete admin account",
+        "description": "https://developer.jamf.com/jamf-pro/reference/delete_v1-accounts-id. Needs the Delete Accounts privilege.",
+        "tags": [
+          "pro"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "4XX": {
+            "description": "Error (401 triggers one token re-creation and retry; a 404 with the INVALID_ID code means the account does not exist, which callers treat as already deleted; a 404 without it means this Jamf Pro version lacks the endpoint, so the client reports FailedPrecondition)"
+          }
+        }
+      }
+    },
+    "/api/v1/account-groups/{id}": {
+      "get": {
+        "operationId": "getProAccountGroup",
+        "summary": "Get admin group (Read Account Groups privilege)",
+        "description": "https://developer.jamf.com/jamf-pro/reference/get_v1-account-groups-id. Used by Group Grant and Revoke to read the members of an admin group.",
+        "tags": [
+          "pro"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Admin group ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Numeric admin account ID as a string; the connector parses it to an integer."
+                          },
+                          "username": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the Read Account Groups privilege (error code INVALID_PRIVILEGE)"
+          },
+          "404": {
+            "description": "No group with that ID (error code INVALID_ID, observed on Jamf Pro 11.34); a 404 without that code means this Jamf Pro version lacks the endpoint, so the client reports FailedPrecondition",
+            "content": {
+              "application/json": {
+                "example": {
+                  "httpStatus": 404,
+                  "errors": [
+                    {
+                      "code": "INVALID_ID",
+                      "description": "Unable to find account group with ID 999999",
+                      "id": "0",
+                      "field": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error (401 triggers one token re-creation and retry)"
           }
         }
       }
@@ -1881,12 +1969,6 @@
           },
           "access_level": {
             "type": "string"
-          },
-          "privilege_set": {
-            "type": "string"
-          },
-          "privileges": {
-            "$ref": "#/components/schemas/Privileges"
           }
         },
         "required": [

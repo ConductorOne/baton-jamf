@@ -37,7 +37,10 @@ const (
 	oauthTokenUrlPath      = "/api/v1/oauth/token"               //nolint:gosec // not a token, https://developer.jamf.com/jamf-pro/docs/client-credentials
 	privilegesUrlPath      = "/api/v1/api-role-privileges"       // https://developer.jamf.com/jamf-pro/reference/get_v1-api-role-privileges
 	proUsersUrlPath        = "/api/v1/users"                     // https://developer.jamf.com/jamf-pro/reference/get_v1-users
+	proUserUrlPath         = "/api/v1/users/%d"                  // https://developer.jamf.com/jamf-pro/reference/delete_v1-users-id
 	proAccountsUrlPath     = "/api/v1/accounts"                  // https://developer.jamf.com/jamf-pro/reference/get_v1-accounts
+	proAccountUrlPath      = "/api/v1/accounts/%d"               // https://developer.jamf.com/jamf-pro/reference/delete_v1-accounts-id
+	proAccountGroupUrlPath = "/api/v1/account-groups/%d"         // https://developer.jamf.com/jamf-pro/reference/get_v1-account-groups-id
 	siteObjectsUrlPath     = "/api/v1/sites/%d/objects"          // https://developer.jamf.com/jamf-pro/reference/get_v1-sites-id-objects
 
 	// UsersPageSize is the documented maximum page-size of GET /api/v1/users.
@@ -186,6 +189,23 @@ func (c *Client) GetGroupDetails(ctx context.Context, groupId int) (*Group, anno
 	}
 
 	return &target.Group, annos, nil
+}
+
+// GetProAccountGroup returns an admin group's name and members as the Jamf Pro API sees them; a 404
+// (IsNotFoundError) means the group does not exist. GET /api/v1/account-groups/{id}, needs the Read Account Groups privilege.
+func (c *Client) GetProAccountGroup(ctx context.Context, groupID int) (*ProAccountGroup, annotations.Annotations, error) {
+	url, err := c.getUrl(fmt.Sprintf(proAccountGroupUrlPath, groupID))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var group ProAccountGroup
+	annos, err := c.doRequest(ctx, url, &group)
+	if err != nil {
+		return nil, nil, proObjectError("/api/v1/account-groups/{id}", "INVALID_ID", err)
+	}
+
+	return &group, annos, nil
 }
 
 // GetUserAccountDetails returns Jamf user account details; a 404 (IsNotFoundError) means the account does not exist.
@@ -434,8 +454,8 @@ func (c *Client) GetUserByName(ctx context.Context, name string) (*User, annotat
 	return &target.User, annos, nil
 }
 
-// CreateUser creates a new Jamf user. Returns a gRPC AlreadyExists error
-// (surfaced via IsAlreadyExistsError) if a user with this name already exists.
+// CreateUser creates a new Jamf user with POST /JSSResource/users/id/0. Jamf answers 409 (AlreadyExists)
+// for a taken name and for other rejected creates, so a duplicate is only confirmed by looking the user up.
 func (c *Client) CreateUser(ctx context.Context, name, fullName, email string) (annotations.Annotations, error) {
 	url, err := c.getUrl(fmt.Sprintf(userUrlPath, newResourceID))
 	if err != nil {
@@ -451,15 +471,20 @@ func (c *Client) CreateUser(ctx context.Context, name, fullName, email string) (
 	return c.doRequestWithMethod(ctx, http.MethodPost, url, reqBody, nil)
 }
 
-// DeleteUser deletes the Jamf user with the given ID. Returns a gRPC NotFound
-// error (surfaced via IsNotFoundError) if the user doesn't exist.
+// DeleteUser deletes a Jamf user with DELETE /api/v1/users/{id}, which needs the Delete User privilege.
+// A 404 (IsNotFoundError) means the user does not exist.
 func (c *Client) DeleteUser(ctx context.Context, userID int) (annotations.Annotations, error) {
-	url, err := c.getUrl(fmt.Sprintf(userUrlPath, userID))
+	url, err := c.getUrl(fmt.Sprintf(proUserUrlPath, userID))
 	if err != nil {
 		return nil, err
 	}
 
-	return c.doRequestWithMethod(ctx, http.MethodDelete, url, nil, nil)
+	annos, err := c.doRequestWithJSONMethod(ctx, http.MethodDelete, url, nil, nil)
+	if err != nil {
+		return nil, proObjectError("/api/v1/users/{id}", "NOT_FOUND", err)
+	}
+
+	return annos, nil
 }
 
 // GetUserAccountByName returns the Jamf admin account with the given username.
@@ -478,9 +503,8 @@ func (c *Client) GetUserAccountByName(ctx context.Context, name string) (*UserAc
 	return &target.UserAccount, annos, nil
 }
 
-// CreateUserAccount creates a new Jamf Pro console admin account. Returns a
-// gRPC AlreadyExists error (surfaced via IsAlreadyExistsError) if an account
-// with this name already exists.
+// CreateUserAccount creates a new Jamf Pro console admin account with POST /JSSResource/accounts/userid/0. Jamf answers
+// 409 (AlreadyExists) for a taken name and for other rejected creates, so a duplicate is only confirmed by looking the account up.
 func (c *Client) CreateUserAccount(ctx context.Context, account UserAccountCreateBody) (annotations.Annotations, error) {
 	url, err := c.getUrl(fmt.Sprintf(accountUrlPath, newResourceID))
 	if err != nil {
@@ -490,15 +514,20 @@ func (c *Client) CreateUserAccount(ctx context.Context, account UserAccountCreat
 	return c.doRequestWithMethod(ctx, http.MethodPost, url, account, nil)
 }
 
-// DeleteUserAccount deletes the Jamf admin account with the given ID. Returns
-// a gRPC NotFound error (surfaced via IsNotFoundError) if the account doesn't exist.
+// DeleteUserAccount deletes a Jamf admin account with DELETE /api/v1/accounts/{id}, which needs the Delete Accounts
+// privilege. A 404 (IsNotFoundError) means the account does not exist.
 func (c *Client) DeleteUserAccount(ctx context.Context, accountID int) (annotations.Annotations, error) {
-	url, err := c.getUrl(fmt.Sprintf(accountUrlPath, accountID))
+	url, err := c.getUrl(fmt.Sprintf(proAccountUrlPath, accountID))
 	if err != nil {
 		return nil, err
 	}
 
-	return c.doRequestWithMethod(ctx, http.MethodDelete, url, nil, nil)
+	annos, err := c.doRequestWithJSONMethod(ctx, http.MethodDelete, url, nil, nil)
+	if err != nil {
+		return nil, proObjectError("/api/v1/accounts/{id}", "INVALID_ID", err)
+	}
+
+	return annos, nil
 }
 
 // updatePrivileges backs both UpdateAccountPrivileges and
@@ -587,8 +616,8 @@ func (c *Client) doRequest(
 // doRequestWithMethod performs an authenticated request to the Jamf Classic
 // API for any HTTP method, optionally sending reqBody as an XML request body
 // (the only format the Classic API accepts for POST/PUT). Passing a nil
-// target skips decoding the response body (used for DELETE and other
-// no-content responses).
+// target skips decoding the response body (used for no-content PUT/POST
+// responses).
 func (c *Client) doRequestWithMethod(
 	ctx context.Context,
 	method string,
@@ -660,7 +689,7 @@ func (c *Client) doRequestWithMethodAndBodyEncoding(
 	}
 	var rateLimit v2.RateLimitDescription
 	var errorResponse ErrorResponse
-	doOptions := []uhttp.DoOption{uhttp.WithRatelimitData(&rateLimit), uhttp.WithErrorResponse(&errorResponse)}
+	doOptions := []uhttp.DoOption{uhttp.WithRatelimitData(&rateLimit), withErrorResponse(&errorResponse)}
 	response, err := c.wrapper.Do(request, doOptions...)
 	if response != nil && response.StatusCode == http.StatusUnauthorized && !missingPrivilege(response, url.Path) {
 		// Jamf can reject a token before it expires, so get a new one and retry once.

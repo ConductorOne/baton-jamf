@@ -2,11 +2,33 @@ package jamf
 
 import (
 	"fmt"
+	"html"
+	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+// classicErrorReason matches the reason line of a Classic API HTML error page.
+var classicErrorReason = regexp.MustCompile(`<p>Error: ([^<]+)</p>`)
+
+// withErrorResponse decodes Pro API JSON errors and keeps the reason of a Classic API
+// HTML error page, which uhttp would omit as markup.
+func withErrorResponse(errorResponse *ErrorResponse) uhttp.DoOption {
+	decodeJSON := uhttp.WithErrorResponse(errorResponse)
+	return func(response *uhttp.WrapperResponse) error {
+		if response.StatusCode >= http.StatusMultipleChoices && strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") {
+			if match := classicErrorReason.FindSubmatch(response.Body); match != nil {
+				return status.Errorf(uhttp.GrpcCodeFromHTTPStatus(response.StatusCode), "Request failed with status %d: %s",
+					response.StatusCode, html.UnescapeString(strings.TrimSpace(string(match[1]))))
+			}
+		}
+		return decodeJSON(response)
+	}
+}
 
 // IsNotFoundError reports whether err carries the gRPC NotFound code, which
 // this package maps from an HTTP 404, e.g. deleting a user/account that no
@@ -25,11 +47,19 @@ func IsAlreadyExistsError(err error) bool {
 	return status.Code(err) == codes.AlreadyExists
 }
 
-// proEndpointError turns a 404 from a Jamf Pro API list endpoint into FailedPrecondition:
-// the instance lacks the endpoint, and NotFound would make the SDK skip the sync action.
+// proEndpointError turns a 404 from a Jamf Pro API endpoint into FailedPrecondition: the instance lacks the endpoint,
+// and NotFound would read as a skipped sync action or an already-deleted object.
 func proEndpointError(path string, err error) error {
 	if IsNotFoundError(err) {
 		return uhttp.WrapErrors(codes.FailedPrecondition, fmt.Sprintf("jamf pro api %s is not available on this Jamf Pro version", path), err)
 	}
 	return err
+}
+
+// proObjectError keeps a Jamf Pro 404 that carries Jamf's code for a missing object as NotFound; any other 404 means the endpoint is missing.
+func proObjectError(path, missingObjectCode string, err error) error {
+	if IsNotFoundError(err) && strings.Contains(err.Error(), missingObjectCode) {
+		return err
+	}
+	return proEndpointError(path, err)
 }
