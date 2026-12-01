@@ -318,11 +318,11 @@ func (s *server) handleProAccountGroup(w http.ResponseWriter, r *http.Request) {
 		writeProError(w, http.StatusNotFound, "INVALID_ID", fmt.Sprintf("Unable to find account group with ID %d", id))
 		return
 	}
-	accountGroup := jamf.ProAccountGroup{Name: storedGroup.Name}
+	members := []jamf.ProAccount{}
 	for _, member := range storedGroup.Members {
-		accountGroup.Members = append(accountGroup.Members, jamf.ProAccount{ID: member.ID, Username: member.Name})
+		members = append(members, jamf.ProAccount{ID: member.ID, Username: member.Name})
 	}
-	writeJSON(w, http.StatusOK, accountGroup)
+	writeJSON(w, http.StatusOK, jamf.ProAccountGroup{Name: storedGroup.Name, Members: &members})
 }
 
 // handleProDeleteAccount serves DELETE /api/v1/accounts/{id}. Jamf answers a missing account with INVALID_ID.

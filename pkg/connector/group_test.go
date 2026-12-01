@@ -212,6 +212,9 @@ func TestGroupGrant_AlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 	}
 }
 
+// proMissingMemberList makes proAccountGroupHandler answer 200 with no members key.
+const proMissingMemberList = -1
+
 // proAccountGroupHandler answers GET /api/v1/account-groups/{id} with proMemberIDs when proStatus is 200, and with
 // Jamf's 403 (missing privilege) or route-level 404 (no such endpoint) otherwise; every other request goes to next.
 func proAccountGroupHandler(t *testing.T, proStatus int, proMemberIDs []int, next http.HandlerFunc) http.HandlerFunc {
@@ -225,6 +228,8 @@ func proAccountGroupHandler(t *testing.T, proStatus int, proMemberIDs []int, nex
 		switch proStatus {
 		case http.StatusOK:
 			encodeJSON(t, writer, proGroupResponse(7, "Test Group", proMemberIDs))
+		case proMissingMemberList:
+			encodeJSON(t, writer, map[string]any{"id": "7", "name": "Test Group"})
 		case http.StatusForbidden:
 			writer.WriteHeader(http.StatusForbidden)
 			encodeJSON(t, writer, map[string]any{"httpStatus": 403, "errors": []map[string]any{{"code": "INVALID_PRIVILEGE", "description": "Forbidden"}}})
@@ -258,6 +263,7 @@ func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
 		{name: "a member the Classic read missed is kept", proStatus: http.StatusOK, proMemberIDs: []int{10, 20}, classicMembers: []int{10}, wantPut: []string{"10", "20", "42"}},
 		{name: "an empty group gets its first member", proStatus: http.StatusOK, classicMembers: []int{10}, wantPut: []string{"42"}},
 		{name: "without Read Account Groups nothing is written", proStatus: http.StatusForbidden, classicMembers: []int{10}, wantCode: codes.PermissionDenied},
+		{name: "a response without the member list writes nothing", proStatus: proMissingMemberList, classicMembers: []int{10}, wantCode: codes.Unavailable},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

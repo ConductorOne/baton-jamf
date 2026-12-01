@@ -433,8 +433,9 @@ type ProAccountsResponse struct {
 
 // ProAccountGroup is the part of GET /api/v1/account-groups/{id} the connector reads.
 type ProAccountGroup struct {
-	Name    string       `json:"name"`
-	Members []ProAccount `json:"members"`
+	Name string `json:"name"`
+	// Members is nil when the response has no members key.
+	Members *[]ProAccount `json:"members"`
 }
 
 // SiteObject is an object (user, user group, ...) assigned to a site (GET /api/v1/sites/{id}/objects).
