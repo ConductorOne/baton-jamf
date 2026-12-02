@@ -169,7 +169,7 @@ func (c *Client) GetBaseAccounts(ctx context.Context) (*BaseAccount, annotations
 	var target AccountsResponse
 	annos, err := c.doRequest(ctx, url, &target)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, classicListError(accountsUrlPath, err)
 	}
 
 	return &target.Accounts, annos, nil
@@ -234,7 +234,7 @@ func (c *Client) GetSites(ctx context.Context) (*[]Site, annotations.Annotations
 	var target SitesResponse
 	annos, err := c.doRequest(ctx, url, &target)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, classicListError(sitesUrlPath, err)
 	}
 
 	return &target.Sites, annos, nil
@@ -252,7 +252,7 @@ func (c *Client) GetBaseUserGroups(ctx context.Context) ([]UserGroup, annotation
 
 	annos, err := c.doRequest(ctx, url, &target)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, classicListError(userGroupsUrlPath, err)
 	}
 
 	return target.UserGroups, annos, nil

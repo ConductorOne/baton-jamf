@@ -236,7 +236,7 @@
             }
           },
           "4XX": {
-            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 NotFound and 409 Conflict/AlreadyExists are treated as idempotent outcomes by callers)"
+            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 is reported as FailedPrecondition, since an empty list answers 200; 409 Conflict/AlreadyExists is treated as an idempotent outcome by callers)"
           }
         }
       }
@@ -543,7 +543,7 @@
             }
           },
           "4XX": {
-            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 NotFound and 409 Conflict/AlreadyExists are treated as idempotent outcomes by callers)"
+            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 is reported as FailedPrecondition, since an empty list answers 200; 409 Conflict/AlreadyExists is treated as an idempotent outcome by callers)"
           }
         }
       }
@@ -667,7 +667,7 @@
             }
           },
           "4XX": {
-            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 NotFound and 409 Conflict/AlreadyExists are treated as idempotent outcomes by callers)"
+            "description": "Error (a 401 on a /JSSResource path with Jamf's HTML status page is a missing privilege, reported as PermissionDenied; any other 401 renews the token and retries once; 404 is reported as FailedPrecondition, since an empty list answers 200; 409 Conflict/AlreadyExists is treated as an idempotent outcome by callers)"
           }
         }
       }

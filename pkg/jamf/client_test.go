@@ -12,6 +12,8 @@ import (
 
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"golang.org/x/oauth2"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // newTestClient spins up an httptest.Server driven by handler and returns a
@@ -335,5 +337,34 @@ func TestUpdateUserSites_EmptySlice_EmitsExplicitEmptySitesElement(t *testing.T)
 	want := "<user><sites></sites></user>"
 	if got := string(putBody); got != want {
 		t.Errorf("PUT body = %s, want %s", got, want)
+	}
+}
+
+// Jamf answers an empty Classic list with 200, so a 404 is not an empty list; NotFound would make the SDK skip the
+// List action and C1 would delete what it synced before.
+func TestClassicListEndpoints_NotFoundIsFailedPrecondition(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "not found", http.StatusNotFound)
+	})
+	ctx := context.Background()
+
+	calls := map[string]func() error{
+		"GetBaseAccounts": func() error {
+			_, _, err := client.GetBaseAccounts(ctx)
+			return err
+		},
+		"GetSites": func() error {
+			_, _, err := client.GetSites(ctx)
+			return err
+		},
+		"GetBaseUserGroups": func() error {
+			_, _, err := client.GetBaseUserGroups(ctx)
+			return err
+		},
+	}
+	for name, call := range calls {
+		if code := status.Code(call()); code != codes.FailedPrecondition {
+			t.Errorf("%s: code = %v, want FailedPrecondition", name, code)
+		}
 	}
 }

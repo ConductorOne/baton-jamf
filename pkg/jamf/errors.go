@@ -84,3 +84,12 @@ func proObjectError(path, missingObjectCode string, err error) error {
 	}
 	return proEndpointError(path, err)
 }
+
+// classicListError turns a 404 from a Classic API list endpoint into FailedPrecondition: Jamf answers an empty list with 200
+// and a missing privilege with 401, and NotFound would make the SDK skip the sync action.
+func classicListError(path string, err error) error {
+	if IsNotFoundError(err) {
+		return uhttp.WrapErrors(codes.FailedPrecondition, fmt.Sprintf("jamf classic api GET %s answered HTTP 404 instead of the list", path), err)
+	}
+	return err
+}
