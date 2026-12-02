@@ -191,8 +191,8 @@ func (c *Client) GetGroupDetails(ctx context.Context, groupId int) (*Group, anno
 	return &target.Group, annos, nil
 }
 
-// GetProAccountGroup returns an admin group's name and members as the Jamf Pro API sees them; a 404
-// (IsNotFoundError) means the group does not exist. GET /api/v1/account-groups/{id}, needs the Read Account Groups privilege.
+// GetProAccountGroup returns an admin group's name and members with GET /api/v1/account-groups/{id} (Read Account Groups).
+// Only a 404 with Jamf's INVALID_ID code is NotFound; any other 404 means this Jamf Pro lacks the endpoint.
 func (c *Client) GetProAccountGroup(ctx context.Context, groupID int) (*ProAccountGroup, annotations.Annotations, error) {
 	url, err := c.getUrl(fmt.Sprintf(proAccountGroupUrlPath, groupID))
 	if err != nil {
@@ -472,7 +472,7 @@ func (c *Client) CreateUser(ctx context.Context, name, fullName, email string) (
 }
 
 // DeleteUser deletes a Jamf user with DELETE /api/v1/users/{id}, which needs the Delete User privilege.
-// A 404 (IsNotFoundError) means the user does not exist.
+// Only a 404 with Jamf's NOT_FOUND code is NotFound; any other 404 means this Jamf Pro lacks the endpoint.
 func (c *Client) DeleteUser(ctx context.Context, userID int) (annotations.Annotations, error) {
 	url, err := c.getUrl(fmt.Sprintf(proUserUrlPath, userID))
 	if err != nil {
@@ -515,7 +515,7 @@ func (c *Client) CreateUserAccount(ctx context.Context, account UserAccountCreat
 }
 
 // DeleteUserAccount deletes a Jamf admin account with DELETE /api/v1/accounts/{id}, which needs the Delete Accounts
-// privilege. A 404 (IsNotFoundError) means the account does not exist.
+// privilege. Only a 404 with Jamf's INVALID_ID code is NotFound; any other 404 means this Jamf Pro lacks the endpoint.
 func (c *Client) DeleteUserAccount(ctx context.Context, accountID int) (annotations.Annotations, error) {
 	url, err := c.getUrl(fmt.Sprintf(proAccountUrlPath, accountID))
 	if err != nil {
@@ -688,8 +688,7 @@ func (c *Client) doRequestWithMethodAndBodyEncoding(
 		return nil, err
 	}
 	var rateLimit v2.RateLimitDescription
-	var errorResponse ErrorResponse
-	doOptions := []uhttp.DoOption{uhttp.WithRatelimitData(&rateLimit), withErrorResponse(&errorResponse)}
+	doOptions := []uhttp.DoOption{uhttp.WithRatelimitData(&rateLimit), withErrorResponse()}
 	response, err := c.wrapper.Do(request, doOptions...)
 	if response != nil && response.StatusCode == http.StatusUnauthorized && !missingPrivilege(response, url.Path) {
 		// Jamf can reject a token before it expires, so get a new one and retry once.

@@ -203,7 +203,7 @@ func (o *provisionableUserAccountType) CreateAccount(
 	fullName, _ := profileMap[profileFieldFullName].(string)
 	email, _ := profileMap[profileFieldEmail].(string)
 
-	// C1 only rejects a nil value, and the CLI can omit the field.
+	// C1 sends no profile for a Default Behavior policy and only nil-checks required fields; the CLI can omit it.
 	accessLevel, _ := profileMap[profileFieldAccessLevel].(string)
 	if !slices.Contains(knownAccessLevels, accessLevel) {
 		return nil, nil, nil, status.Errorf(codes.InvalidArgument, "jamf-connector: access_level must be one of %v, got %q", knownAccessLevels, accessLevel)

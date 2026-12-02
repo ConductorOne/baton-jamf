@@ -55,6 +55,11 @@ func TestDelete_NotFoundIsAlreadyDeletedOnlyWithTheVendorCode(t *testing.T) {
 				errorsBody: []map[string]string{},
 				wantCode:   codes.FailedPrecondition,
 			},
+			{
+				name:       "404 whose description mentions the code but carries another code is a missing endpoint",
+				errorsBody: []map[string]string{{"code": "OTHER_CODE", "description": "mentions " + deleteType.vendorCode}},
+				wantCode:   codes.FailedPrecondition,
+			},
 		}
 		for _, testCase := range testCases {
 			t.Run(deleteType.name+"/"+testCase.name, func(t *testing.T) {

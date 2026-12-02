@@ -58,13 +58,11 @@ Without the Administrator privilege set, Jamf only lets an account or API client
 A missing privilege fails the sync or the operation with a permission error.
 
 Group Grant/Revoke adds or removes a `userAccount` from an admin account
-group's member list. It also needs `Read Account Groups`, and fails with a
-permission error without it. Only Group Access
-accounts can usefully be granted membership — a Full or Site Access account's
-rights come from its own `privilege_set`, not its groups, so Grant rejects
-adding one (membership grants it nothing). For accounts C1 creates, set the
-`access_level` profile field to `Group Access` (see account creation below).
-Do not use Grant/Revoke on
+group's member list. Only Group Access accounts can usefully be granted
+membership — a Full or Site Access account's rights come from its own
+`privilege_set`, not its groups, so Grant rejects adding one (membership grants
+it nothing). For accounts C1 creates, set the `access_level` profile field to
+`Group Access` (see account creation below). Do not use Grant/Revoke on
 directory (LDAP) groups: their membership is managed by the directory and the
 connector does not detect them.
 
@@ -134,17 +132,15 @@ The login is required, and so is `access_level` for a `userAccount`. All other p
 | `email` | Both | An email address | Not set |
 | `access_level` | `userAccount` | `"Full Access"` or `"Group Access"` | Required |
 
-- `access_level` decides which grants work: `Group Access` for an account that
-  gets access from Jamf admin groups (grant the Group entitlement), `Full Access`
-  for an account that gets roles or privileges (grant the Role entitlement).
-- To give the account privileges or a privilege set, grant the Role entitlement
-  after the account exists. To add it to an admin group, grant the Group entitlement.
-- C1 refuses to create the account until `access_level` is mapped.
+- `access_level` decides which grants work once the account exists: `Group Access`
+  for an account that gets access from Jamf admin groups (grant the Group
+  entitlement), `Full Access` for an account that gets roles or privileges (grant
+  the Role entitlement).
 - C1 mappings are CEL expressions, so a fixed value keeps its quotes, for example
   `"Group Access"`. To choose it from what was requested, map `access_level` to
   `requested_entitlement.app_resource_type.display_name == "Group" ? "Group Access" : "Full Access"`.
-- `access_level` is case-sensitive, and any other value fails the request before
-  it reaches Jamf.
+- `access_level` is case-sensitive, and a missing or unknown value fails the request
+  before it reaches Jamf.
 
 The privileges these need are in [Required Jamf privileges](#required-jamf-privileges).
 If Jamf rejects a request, the error carries Jamf's reason.

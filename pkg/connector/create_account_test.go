@@ -119,6 +119,64 @@ func TestCreateAccount_ConflictIsCheckedAgainstTheLookup(t *testing.T) {
 	}
 }
 
+func TestUserAccountCreateAccount_SendsTheFormFields(t *testing.T) {
+	var createBody string
+	client := newTestJamfClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		switch {
+		case request.Method == http.MethodPost && request.URL.Path == "/JSSResource/accounts/userid/0":
+			body, err := io.ReadAll(request.Body)
+			if err != nil {
+				t.Errorf("read create body: %v", err)
+			}
+			createBody = string(body)
+			writer.Header().Set("Content-Type", "text/xml")
+			writer.WriteHeader(http.StatusCreated)
+			if _, err := io.WriteString(writer, "<account><id>42</id></account>"); err != nil {
+				t.Errorf("write create response: %v", err)
+			}
+		case request.Method == http.MethodGet && request.URL.Path == "/JSSResource/accounts/username/jdoe":
+			writer.Header().Set("Content-Type", "application/json")
+			encodeJSON(t, writer, map[string]any{"account": map[string]any{"id": 42, "name": "jdoe"}})
+		default:
+			t.Fatalf("unexpected request %s %s", request.Method, request.URL.Path)
+		}
+	})
+	creator := &provisionableUserAccountType{userAccountBuilder(client)}
+	accountInfo, credentialOptions := createAccountRequest(t, map[string]any{
+		profileFieldAccessLevel: accessLevelGroupAccess,
+		profileFieldFullName:    "Jane Doe",
+		profileFieldEmail:       "jane.doe@example.com",
+	})
+
+	response, plaintextData, _, err := creator.CreateAccount(context.Background(), accountInfo, credentialOptions)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for _, wantField := range []string{
+		"<access_level>Group Access</access_level>",
+		"<full_name>Jane Doe</full_name>",
+		"<email>jane.doe@example.com</email>",
+		"<enabled>Enabled</enabled>",
+	} {
+		if !strings.Contains(createBody, wantField) {
+			t.Errorf("expected %s in the create body, got %s", wantField, createBody)
+		}
+	}
+	for _, unwantedField := range []string{"<privilege_set>", "<privileges>"} {
+		if strings.Contains(createBody, unwantedField) {
+			t.Errorf("unexpected %s in the create body: %s", unwantedField, createBody)
+		}
+	}
+	result, ok := response.(*v2.CreateAccountResponse_SuccessResult)
+	if !ok || result.GetResource().GetId().GetResource() != "42" {
+		t.Fatalf("expected SuccessResult for account 42, got %#v", response)
+	}
+	if len(plaintextData) != 1 || plaintextData[0].GetName() != "password" || len(plaintextData[0].GetBytes()) == 0 {
+		t.Fatalf("expected one non-empty password, got %v", plaintextData)
+	}
+}
+
 // A missing access level, and one Jamf accepts but does not apply as asked, are rejected before any request.
 func TestUserAccountCreateAccount_RejectsAccessJamfWouldNotApply(t *testing.T) {
 	testCases := []struct {

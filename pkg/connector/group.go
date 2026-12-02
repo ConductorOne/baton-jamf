@@ -275,11 +275,11 @@ func (g *groupResourceType) readGroupMembers(ctx context.Context, groupID int) (
 		return nil, nil, status.Errorf(codes.Unavailable, "read the members of group %d: Jamf returned no member list", groupID)
 	}
 
-	group := &jamf.Group{BaseType: jamf.BaseType{ID: groupID, Name: proGroup.Name}}
+	members := make([]jamf.BaseType, 0, len(*proGroup.Members))
 	for _, member := range *proGroup.Members {
-		group.Members = append(group.Members, jamf.BaseType{ID: member.ID, Name: member.Username})
+		members = append(members, jamf.BaseType{ID: member.ID, Name: member.Username})
 	}
-	return group, annos, nil
+	return &jamf.Group{BaseType: jamf.BaseType{ID: groupID, Name: proGroup.Name}, Members: members}, annos, nil
 }
 
 func groupBuilder(client *jamf.Client, syncRoles, syncSites bool) *groupResourceType {

@@ -77,6 +77,18 @@ type proAccount struct {
 	AccountType    string `json:"accountType"`
 }
 
+// proAccountGroup is the body of GET /api/v1/account-groups/{id}.
+type proAccountGroup struct {
+	ID      string                  `json:"id"`
+	Name    string                  `json:"name"`
+	Members []proAccountGroupMember `json:"members"`
+}
+
+type proAccountGroupMember struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+}
+
 type proAccountSearchResults struct {
 	TotalCount int          `json:"totalCount"`
 	Results    []proAccount `json:"results"`
@@ -305,6 +317,10 @@ func (s *server) handleProAccountGroup(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBearer(w, r) {
 		return
 	}
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method must be GET")
+		return
+	}
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid id")
@@ -318,11 +334,11 @@ func (s *server) handleProAccountGroup(w http.ResponseWriter, r *http.Request) {
 		writeProError(w, http.StatusNotFound, "INVALID_ID", fmt.Sprintf("Unable to find account group with ID %d", id))
 		return
 	}
-	members := []jamf.ProAccount{}
+	members := make([]proAccountGroupMember, 0, len(storedGroup.Members))
 	for _, member := range storedGroup.Members {
-		members = append(members, jamf.ProAccount{ID: member.ID, Username: member.Name})
+		members = append(members, proAccountGroupMember{ID: strconv.Itoa(member.ID), Username: member.Name})
 	}
-	writeJSON(w, http.StatusOK, jamf.ProAccountGroup{Name: storedGroup.Name, Members: &members})
+	writeJSON(w, http.StatusOK, proAccountGroup{ID: strconv.Itoa(id), Name: storedGroup.Name, Members: members})
 }
 
 // handleProDeleteAccount serves DELETE /api/v1/accounts/{id}. Jamf answers a missing account with INVALID_ID.
