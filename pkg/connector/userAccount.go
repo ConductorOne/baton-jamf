@@ -3,8 +3,8 @@ package connector
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/conductorone/baton-jamf/pkg/jamf"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
@@ -12,6 +12,7 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
 	"github.com/conductorone/baton-sdk/pkg/crypto"
 	rs "github.com/conductorone/baton-sdk/pkg/types/resource"
+	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -29,85 +30,7 @@ const (
 	privilegeSetCustom         = "Custom"
 )
 
-var knownPrivilegeSets = []string{privilegeSetAdministrator, privilegeSetAuditor, privilegeSetEnrollmentOnly, privilegeSetCustom}
-
-func isKnownPrivilegeSet(privilegeSet string) bool {
-	for _, p := range knownPrivilegeSets {
-		if p == privilegeSet {
-			return true
-		}
-	}
-	return false
-}
-
-// The following profile fields only apply when privilege_set is "Custom" —
-// they populate the Classic API's <privileges> block, which is what gives a
-// Custom privilege_set its meaning (Jamf otherwise creates the account with
-// no privileges at all).
 const (
-	profileFieldPrivilegesJSSObjects    = "privileges_jss_objects"
-	profileFieldPrivilegesJSSSettings   = "privileges_jss_settings"
-	profileFieldPrivilegesJSSActions    = "privileges_jss_actions"
-	profileFieldPrivilegesRecon         = "privileges_recon"
-	profileFieldPrivilegesCasperAdmin   = "privileges_casper_admin"
-	profileFieldPrivilegesCasperRemote  = "privileges_casper_remote"
-	profileFieldPrivilegesCasperImaging = "privileges_casper_imaging"
-)
-
-// customPrivilegeFields maps each profile field to the jamf.Privileges
-// category it populates, in schema display order.
-var customPrivilegeFields = []struct {
-	field       string
-	displayName string
-}{
-	{profileFieldPrivilegesJSSObjects, "Privileges: JSS Objects"},
-	{profileFieldPrivilegesJSSSettings, "Privileges: JSS Settings"},
-	{profileFieldPrivilegesJSSActions, "Privileges: JSS Actions"},
-	{profileFieldPrivilegesRecon, "Privileges: Recon"},
-	{profileFieldPrivilegesCasperAdmin, "Privileges: Casper Admin"},
-	{profileFieldPrivilegesCasperRemote, "Privileges: Casper Remote"},
-	{profileFieldPrivilegesCasperImaging, "Privileges: Casper Imaging"},
-}
-
-// resolvePrivileges reads the 7 privileges_* profile fields and validates
-// them against privilegeSet: a Custom account must specify at least one
-// privilege, and a non-Custom account must specify none (Privileges only has
-// meaning for Custom — see jamf.UserAccountCreateBody.Privileges). Returns
-// nil, nil for a non-Custom account with no privileges fields set.
-func resolvePrivileges(profileMap map[string]interface{}, privilegeSet string) (*jamf.Privileges, error) {
-	provided := &jamf.Privileges{
-		JSSObjects:    stringSliceFromProfile(profileMap, profileFieldPrivilegesJSSObjects),
-		JSSSettings:   stringSliceFromProfile(profileMap, profileFieldPrivilegesJSSSettings),
-		JSSActions:    stringSliceFromProfile(profileMap, profileFieldPrivilegesJSSActions),
-		Recon:         stringSliceFromProfile(profileMap, profileFieldPrivilegesRecon),
-		CasperAdmin:   stringSliceFromProfile(profileMap, profileFieldPrivilegesCasperAdmin),
-		CasperRemote:  stringSliceFromProfile(profileMap, profileFieldPrivilegesCasperRemote),
-		CasperImaging: stringSliceFromProfile(profileMap, profileFieldPrivilegesCasperImaging),
-	}
-
-	switch {
-	case privilegeSet == privilegeSetCustom && provided.IsEmpty():
-		return nil, status.Errorf(codes.InvalidArgument, "jamf-connector: privilege_set is %q but no privileges were set — set at least one of the Privileges fields", privilegeSetCustom)
-	case privilegeSet == privilegeSetCustom:
-		return provided, nil
-	case !provided.IsEmpty():
-		// Privileges fields are only meaningful for a Custom privilege_set — reject rather
-		// than silently discarding them, which would leave the caller with an account
-		// that has none of the access it asked for and no indication why.
-		return nil, status.Errorf(
-			codes.InvalidArgument,
-			"jamf-connector: privileges were set but privilege_set is %q, not %q — Privileges fields only apply to %q accounts",
-			privilegeSet, privilegeSetCustom, privilegeSetCustom,
-		)
-	default:
-		return nil, nil
-	}
-}
-
-const (
-	defaultAccessLevel  = "Full Access"
-	defaultPrivilegeSet = privilegeSetAuditor
-
 	// enabledValue is the Jamf Classic API's string representation of an
 	// enabled account (as opposed to "Disabled").
 	enabledValue = "Enabled"
@@ -118,7 +41,11 @@ const (
 	// guard and group.go's Grant guard, both of which reject provisioning
 	// that would be misleading for an account in this state.
 	accessLevelGroupAccess = "Group Access"
+	accessLevelFullAccess  = "Full Access"
 )
+
+// knownAccessLevels leaves out Site Access: without a site, which the schema does not collect, Jamf stores Full Access.
+var knownAccessLevels = []string{accessLevelFullAccess, accessLevelGroupAccess}
 
 func (o *userAccountResourceType) ResourceType(_ context.Context) *v2.ResourceType {
 	return o.resourceType
@@ -198,14 +125,9 @@ func (o *userAccountResourceType) Grants(_ context.Context, _ *v2.Resource, _ rs
 // Jamf Pro console admin account. The login/username itself comes from
 // AccountInfo.Login (a first-class field the C1 UI always collects), not from
 // this profile map. Password is generated by C1 (see CreateAccountCapabilityDetails),
-// not collected here.
+// not collected here. Access is granted afterwards through the role and group entitlements.
 func userAccountCreationSchema() *v2.ConnectorAccountCreationSchema {
-	privilegeSetDescription := fmt.Sprintf(
-		"The admin's privilege set. One of: %s. Defaults to %q. When %q, set at least one of the Privileges fields below.",
-		strings.Join(knownPrivilegeSets, ", "), defaultPrivilegeSet, privilegeSetCustom,
-	)
-
-	fieldMap := map[string]*v2.ConnectorAccountCreationSchema_Field{
+	return &v2.ConnectorAccountCreationSchema{FieldMap: map[string]*v2.ConnectorAccountCreationSchema_Field{
 		profileFieldFullName: {
 			DisplayName: "Full Name",
 			Required:    false,
@@ -226,31 +148,18 @@ func userAccountCreationSchema() *v2.ConnectorAccountCreationSchema {
 			Placeholder: "jane.doe@example.com",
 			Order:       2,
 		},
-		profileFieldPrivilegeSet: {
-			DisplayName: "Privilege Set",
-			Required:    false,
-			Description: privilegeSetDescription,
+		profileFieldAccessLevel: {
+			DisplayName: "Access Level",
+			Required:    true,
+			Description: fmt.Sprintf("The admin's access level, written with quotes: %q or %q. "+
+				"Use %q for accounts that get access from Jamf admin groups, and %q for accounts that get roles or privileges.",
+				accessLevelFullAccess, accessLevelGroupAccess, accessLevelGroupAccess, accessLevelFullAccess),
 			Field: &v2.ConnectorAccountCreationSchema_Field_StringField{
 				StringField: &v2.ConnectorAccountCreationSchema_StringField{},
 			},
-			Placeholder: defaultPrivilegeSet,
-			Order:       3,
+			Order: 3,
 		},
-	}
-
-	for i, cp := range customPrivilegeFields {
-		fieldMap[cp.field] = &v2.ConnectorAccountCreationSchema_Field{
-			DisplayName: cp.displayName,
-			Required:    false,
-			Description: fmt.Sprintf("Only used when Privilege Set is %q. List of privilege names to grant in this category.", privilegeSetCustom),
-			Field: &v2.ConnectorAccountCreationSchema_Field_StringListField{
-				StringListField: &v2.ConnectorAccountCreationSchema_StringListField{},
-			},
-			Order: int32(4 + i),
-		}
-	}
-
-	return &v2.ConnectorAccountCreationSchema{FieldMap: fieldMap}
+	}}
 }
 
 // provisionableUserAccountType adds account-creation capability on top of
@@ -294,12 +203,10 @@ func (o *provisionableUserAccountType) CreateAccount(
 	fullName, _ := profileMap[profileFieldFullName].(string)
 	email, _ := profileMap[profileFieldEmail].(string)
 
-	privilegeSet := defaultPrivilegeSet
-	if raw, ok := profileMap[profileFieldPrivilegeSet].(string); ok && raw != "" {
-		if !isKnownPrivilegeSet(raw) {
-			return nil, nil, nil, status.Errorf(codes.InvalidArgument, "jamf-connector: unknown privilege_set %q (valid: %v)", raw, knownPrivilegeSets)
-		}
-		privilegeSet = raw
+	// C1 sends no profile for a Default Behavior policy and only nil-checks required fields; the CLI can omit it.
+	accessLevel, _ := profileMap[profileFieldAccessLevel].(string)
+	if !slices.Contains(knownAccessLevels, accessLevel) {
+		return nil, nil, nil, status.Errorf(codes.InvalidArgument, "jamf-connector: access_level must be one of %v, got %q", knownAccessLevels, accessLevel)
 	}
 
 	password, err := crypto.GeneratePassword(ctx, credentialOptions)
@@ -307,29 +214,27 @@ func (o *provisionableUserAccountType) CreateAccount(
 		return nil, nil, nil, fmt.Errorf("jamf-connector: failed to generate random password: %w", err)
 	}
 
-	privileges, err := resolvePrivileges(profileMap, privilegeSet)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-
-	writeAnnos, err := o.client.CreateUserAccount(ctx, jamf.UserAccountCreateBody{
-		Name:         name,
-		Password:     password,
-		FullName:     fullName,
-		Email:        email,
-		Enabled:      enabledValue,
-		AccessLevel:  defaultAccessLevel,
-		PrivilegeSet: privilegeSet,
-		Privileges:   privileges,
+	writeAnnos, createErr := o.client.CreateUserAccount(ctx, jamf.UserAccountCreateBody{
+		Name:        name,
+		Password:    password,
+		FullName:    fullName,
+		Email:       email,
+		Enabled:     enabledValue,
+		AccessLevel: accessLevel,
 	})
-	alreadyExists := err != nil && jamf.IsAlreadyExistsError(err)
-	if err != nil && !alreadyExists {
-		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: %w", name, err)
+	alreadyExists := createErr != nil && jamf.IsAlreadyExistsError(createErr)
+	if createErr != nil && !alreadyExists {
+		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: %w", name, createErr)
 	}
 
 	// Fetch the account, whether just created or already existing.
 	fetched, annos, err := o.client.GetUserAccountByName(ctx, name)
 	if err != nil {
+		if alreadyExists && jamf.IsNotFoundError(err) {
+			// Jamf also answers 409 for creates it rejects, not only for a taken name.
+			return nil, nil, nil, uhttp.WrapErrors(codes.FailedPrecondition,
+				fmt.Sprintf("jamf-connector: create account %s: Jamf rejected it with 409 Conflict and no account with that name exists", name), createErr)
+		}
 		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: fetch failed: %w", name, err)
 	}
 
