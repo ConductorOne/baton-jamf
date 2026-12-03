@@ -66,10 +66,10 @@ it nothing). For accounts C1 creates, set the `access_level` profile field to
 directory (LDAP) groups: their membership is managed by the directory and the
 connector does not detect them.
 
-Smart User Groups cannot be granted/revoked (membership is computed from
-criteria, not assignable): Grant fails with `cannot grant membership on smart
-user group <id>` and Revoke with `cannot revoke membership on smart user group
-<id>`. Site Grant/Revoke is only provisionable for the `user` principal;
+Smart User Groups cannot be granted/revoked: Grant fails with
+`cannot grant membership on smart user group <id> — membership is computed from
+criteria, not assignable` and Revoke with `cannot revoke membership on smart
+user group <id>`. Site Grant/Revoke is only provisionable for the `user` principal;
 `userGroup`/`userAccount`/`group` site membership remains sync-only (single-
 valued/exclusive, not a true membership list). Managed Device `assigned` is
 single-valued — granting it to a new user displaces whichever user was
@@ -125,7 +125,7 @@ the account type C1 creates: `user` (default, directory users) or
 `userAccount` (Jamf Pro console admins). New accounts are enabled. A
 `userAccount` gets a random password; a `user` has no password.
 
-The login is required, and so is `access_level` for a `userAccount`. All other profile fields are optional:
+The login is required (C1 sets it automatically), and so is `access_level` for a `userAccount`. All other profile fields are optional:
 
 | Field | Account type | Values | If empty |
 | :--- | :--- | :--- | :--- |
