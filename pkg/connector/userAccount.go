@@ -368,7 +368,7 @@ func (o *userAccountResourceType) disableAccount(ctx context.Context, args *stru
 			"jamf-connector: disable userAccount %d: account reports unexpected enabled state %q (expected %q or %q)", id, account.Enabled, enabledValue, disabledValue)
 	}
 
-	writeAnnos, err := o.client.UpdateUserAccountEnabled(ctx, id, account.Name, "Disabled")
+	writeAnnos, err := o.client.UpdateUserAccountEnabled(ctx, id, account.Name, disabledValue)
 	if err != nil {
 		if status.Code(err) == codes.PermissionDenied {
 			return nil, writeAnnos, status.Errorf(codes.PermissionDenied,
