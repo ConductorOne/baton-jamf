@@ -162,8 +162,46 @@ func TestDisableAccount_StateUnchangedIsError(t *testing.T) {
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("expected FailedPrecondition, got %v", err)
 	}
-	if !strings.Contains(status.Convert(err).Message(), "still reports enabled") {
+	if !strings.Contains(status.Convert(err).Message(), "reports enabled state") {
 		t.Errorf("error text %q must name the observed state", status.Convert(err).Message())
+	}
+}
+
+// TestDisableAccount_EmptyReadBackIsError covers the strict post-write
+// read-back check: an empty string read back after the PUT (a missing or
+// renamed field) is not exactly "Disabled", so it must be a
+// FailedPrecondition error naming the observed state with zero further
+// PUTs.
+func TestDisableAccount_EmptyReadBackIsError(t *testing.T) {
+	reads := 0
+	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth":
+			encodeJSON(t, w, map[string]any{"account": map[string]any{"id": "7", "username": "connector"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/JSSResource/accounts/userid/42":
+			reads++
+			if reads == 1 {
+				encodeJSON(t, w, map[string]any{"account": map[string]any{"id": 42, "name": "jamf-admin", "enabled": "Enabled"}})
+			} else {
+				encodeJSON(t, w, map[string]any{"account": map[string]any{"id": 42, "name": "jamf-admin", "enabled": ""}})
+			}
+		case r.Method == http.MethodPut && r.URL.Path == "/JSSResource/accounts/userid/42":
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	})
+
+	_, _, err := userAccountBuilder(client).disableAccount(context.Background(), disableAccountArgs(t, "42"))
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition, got %v", err)
+	}
+	if !strings.Contains(status.Convert(err).Message(), `reports enabled state ""`) {
+		t.Errorf("error text %q must name the observed empty state", status.Convert(err).Message())
+	}
+	if reads != 2 {
+		t.Errorf("expected exactly 2 account reads (pre-read and read-back), got %d", reads)
 	}
 }
 

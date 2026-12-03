@@ -383,9 +383,9 @@ func (o *userAccountResourceType) disableAccount(ctx context.Context, args *stru
 	if err != nil {
 		return nil, freshAnnos, fmt.Errorf("jamf-connector: disable userAccount %d: read back after disable: %w", id, err)
 	}
-	if fresh.Enabled == enabledValue {
+	if fresh.Enabled != disabledValue {
 		return nil, freshAnnos, status.Errorf(codes.FailedPrecondition,
-			"jamf-connector: disable userAccount %d: disable did not take effect, account still reports enabled state %q", id, fresh.Enabled)
+			"jamf-connector: disable userAccount %d: disable did not take effect, account reports enabled state %q (expected %q)", id, fresh.Enabled, disabledValue)
 	}
 	// There is no package-level annotations.Merge helper in baton-sdk
 	// v0.48.0, and Annotations is a plain slice, so the handler combines its
