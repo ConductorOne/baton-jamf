@@ -18,5 +18,6 @@ dist/
 
 # Local build state / artifacts (never commit)
 /connector
+# Build state written by external CI-automation tooling during PR preparation (connector binary, go caches, worktree env file)
 .cache/
 .cf-env
