@@ -564,6 +564,26 @@ func (c *Client) UpdateGroupPrivileges(ctx context.Context, groupID int, name, p
 	return c.updatePrivileges(ctx, groupUrlPath, "group", groupID, name, privilegeSet, privileges)
 }
 
+// UpdateUserAccountEnabled enables or disables a Jamf Pro console user
+// account via a minimal Classic-API PUT carrying only <name> and <enabled>
+// (see UserAccountEnableUpdateBody). name is the account's CURRENT name as
+// previously read by the caller — the Classic API rejects a PUT without
+// <name>. Returns a gRPC NotFound error (IsNotFoundError) if the account
+// doesn't exist. See
+// https://developer.jamf.com/jamf-pro/reference/updateaccountbyid.
+func (c *Client) UpdateUserAccountEnabled(ctx context.Context, accountID int, name, enabled string) (annotations.Annotations, error) {
+	url, err := c.getUrl(fmt.Sprintf(accountUrlPath, accountID))
+	if err != nil {
+		return nil, err
+	}
+
+	reqBody := UserAccountEnableUpdateBody{
+		Name:    name,
+		Enabled: enabled,
+	}
+	return c.doRequestWithMethod(ctx, http.MethodPut, url, reqBody, nil)
+}
+
 // UpdateGroupMembers updates a Jamf access-level group's membership via a
 // minimal PUT carrying only <name> and <members> — see
 // GroupMembersUpdateBody. members is the complete desired list; pass an

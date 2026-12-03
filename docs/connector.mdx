@@ -43,7 +43,7 @@ Requires Jamf Pro 11.26.0 or later (Managed Devices: 11.30.0).
 
 The Jamf connector supports [automatic account provisioning and deprovisioning](/product/admin/account-provisioning).
 
-Jamf has two account types, and each connector creates only one of them. Choose it with the **Account Provisioning Target** configuration field: `user` (the default) creates directory **Users**, and `userAccount` creates Jamf Pro console admins (**User Accounts**). Deprovisioning deletes either type, except the account the connector signs in with. New accounts are enabled. A User Account gets a random password, returned once; a User has no password.
+Jamf has two account types, and each connector creates only one of them. Choose it with the **Account Provisioning Target** configuration field: `user` (the default) creates directory **Users**, and `userAccount` creates Jamf Pro console admins (**User Accounts**). Deprovisioning deletes either type, except the account the connector signs in with. New accounts are enabled. A User Account gets a random password, returned once; a User has no password. Console User Accounts can also be disabled from C1 via the **Disable account** action. The action is idempotent, never disables the account the connector signs in with, and reports the account's final enabled state.
 
 ### Fields
 
@@ -120,6 +120,7 @@ The **Administrator** privilege set covers everything. For least privilege, gran
 | Sync managed devices (opt-in) | `Read Computers`, `Read Mobile Devices` |
 | Create/delete users | `Create User` and `Read User` (the connector reads the user back after creating); `Delete User` |
 | Create/delete user accounts | `Create Accounts` and `Read Accounts`; `Delete Accounts` |
+| Disable/enable user accounts (Disable account action) | `Read Accounts`, `Update Accounts` |
 | Group Grant/Revoke (`userAccount` principal) | `Read Accounts`, `Update Accounts`, `Read Account Groups` |
 | Role Grant/Revoke (`userAccount`/`group` principal) | `Read Accounts`, `Update Accounts` (`Read API Roles` is not needed for writes) |
 | User Group Grant/Revoke (static group) | `Read Static User Groups`, `Update Static User Groups` |
@@ -288,7 +289,7 @@ stringData:
 Run `--help` to see all available configuration flags and environment variables.
 
 <Note>
-To use any provisioning action in self-hosted mode — Grant/Revoke, or account create/delete — the deployment also needs `BATON_PROVISIONING: "true"` set — see the Deployment configuration below.
+To use any provisioning action in self-hosted mode — Grant/Revoke, or account create/delete — the deployment also needs `BATON_PROVISIONING: "true"` set — see the Deployment configuration below. The Disable account action requires no extra configuration beyond the account privileges in the table above.
 </Note>
 
 #### Deployment configuration

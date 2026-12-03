@@ -3,6 +3,7 @@ package jamf
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -336,4 +337,74 @@ func TestUpdateUserSites_EmptySlice_EmitsExplicitEmptySitesElement(t *testing.T)
 	if got := string(putBody); got != want {
 		t.Errorf("PUT body = %s, want %s", got, want)
 	}
+}
+
+// TestUpdateUserAccountEnabled covers the disable/enable write path: a
+// minimal XML PUT to /JSSResource/accounts/userid/{id} carrying only
+// <name> and <enabled>, with the requested enabled string passed through
+// verbatim and a 404 surfacing as IsNotFoundError.
+func TestUpdateUserAccountEnabled(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		var method, path string
+		var putBody []byte
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			method = r.Method
+			path = r.URL.Path
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read PUT body: %v", err)
+			}
+			putBody = body
+			w.WriteHeader(http.StatusOK)
+		})
+
+		if _, err := client.UpdateUserAccountEnabled(context.Background(), 42, "jamf-admin", "Disabled"); err != nil {
+			t.Fatalf("UpdateUserAccountEnabled: %v", err)
+		}
+
+		if method != http.MethodPut {
+			t.Errorf("method = %s, want PUT", method)
+		}
+		if path != "/JSSResource/accounts/userid/42" {
+			t.Errorf("path = %s, want /JSSResource/accounts/userid/42", path)
+		}
+		var got UserAccountEnableUpdateBody
+		if err := xml.Unmarshal(putBody, &got); err != nil {
+			t.Fatalf("decode PUT body %q: %v", putBody, err)
+		}
+		if got.XMLName.Local != "account" {
+			t.Errorf("XMLName = %q, want account", got.XMLName.Local)
+		}
+		if got.Name != "jamf-admin" {
+			t.Errorf("Name = %q, want jamf-admin", got.Name)
+		}
+		if got.Enabled != "Disabled" {
+			t.Errorf("Enabled = %q, want Disabled", got.Enabled)
+		}
+	})
+
+	t.Run("disabled value is passed through verbatim", func(t *testing.T) {
+		var putBody []byte
+		client := newTestClient(t, putOnlyHandler(t, &putBody))
+
+		if _, err := client.UpdateUserAccountEnabled(context.Background(), 42, "jamf-admin", "Enabled"); err != nil {
+			t.Fatalf("UpdateUserAccountEnabled: %v", err)
+		}
+
+		want := "<account><name>jamf-admin</name><enabled>Enabled</enabled></account>"
+		if got := string(putBody); got != want {
+			t.Errorf("PUT body = %s, want %s", got, want)
+		}
+	})
+
+	t.Run("404 surfaces IsNotFoundError", func(t *testing.T) {
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		})
+
+		_, err := client.UpdateUserAccountEnabled(context.Background(), 42, "jamf-admin", "Disabled")
+		if !IsNotFoundError(err) {
+			t.Fatalf("expected IsNotFoundError, got %v", err)
+		}
+	})
 }
