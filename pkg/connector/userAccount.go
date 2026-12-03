@@ -36,7 +36,8 @@ const (
 const (
 	// enabledValue is the Jamf Classic API's string representation of an
 	// enabled account (as opposed to "Disabled").
-	enabledValue = "Enabled"
+	enabledValue  = "Enabled"
+	disabledValue = "Disabled"
 
 	// accessLevelGroupAccess is the Jamf Classic API access_level value
 	// meaning an account's rights come entirely from the groups it belongs
@@ -320,8 +321,10 @@ func (o *userAccountResourceType) ResourceActions(ctx context.Context, registry 
 }
 
 // disableAccount disables a Jamf Pro console user account. Idempotent:
-// if a pre-read shows the account is already not enabled, the current
-// state is returned and no write is issued. A missing account is NOT
+// if a pre-read shows the account is already "Disabled", the current
+// state is returned and no write is issued. Any other non-enabled state
+// (e.g. an empty string from a missing or renamed field) is an error,
+// not silent success. A missing account is NOT
 // idempotent success — it is a NotFound error. The action never disables
 // the account the connector authenticates as.
 func (o *userAccountResourceType) disableAccount(ctx context.Context, args *structpb.Struct) (*structpb.Struct, annotations.Annotations, error) {
@@ -354,10 +357,15 @@ func (o *userAccountResourceType) disableAccount(ctx context.Context, args *stru
 		}
 		return nil, readAnnos, fmt.Errorf("jamf-connector: disable userAccount %d: read account: %w", id, err)
 	}
-	if account.Enabled != enabledValue {
-		// Already disabled (I9: exact string equality is the single
-		// interpretation of "enabled"). Idempotent success, no write.
+	if account.Enabled == disabledValue {
+		// Already disabled. Idempotent success, no write.
 		return enabledResponse(account.Enabled), readAnnos, nil
+	}
+	if account.Enabled != enabledValue {
+		// Not "Enabled" and not "Disabled" — likely a missing or renamed
+		// field. Failing loudly beats reporting success without a write.
+		return nil, readAnnos, status.Errorf(codes.FailedPrecondition,
+			"jamf-connector: disable userAccount %d: account reports unexpected enabled state %q (expected %q or %q)", id, account.Enabled, enabledValue, disabledValue)
 	}
 
 	writeAnnos, err := o.client.UpdateUserAccountEnabled(ctx, id, account.Name, "Disabled")

@@ -236,3 +236,31 @@ func TestDisableAccount_Registered(t *testing.T) {
 		t.Errorf("ReturnTypes = %v, want a single enabled field", schema.ReturnTypes)
 	}
 }
+
+// TestDisableAccount_UnexpectedStateIsError covers the bot-suggested guard:
+// a pre-read reporting neither "Enabled" nor "Disabled" (e.g. an empty
+// string from a missing or renamed field) must be an error, not silent
+// idempotent success, and must issue zero PUTs.
+func TestDisableAccount_UnexpectedStateIsError(t *testing.T) {
+	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth":
+			encodeJSON(t, w, map[string]any{"account": map[string]any{"id": "7", "username": "connector"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/JSSResource/accounts/userid/42":
+			encodeJSON(t, w, map[string]any{"account": map[string]any{"id": 42, "name": "jamf-admin"}})
+		case r.Method == http.MethodPut:
+			t.Fatalf("unexpected PUT %s — unexpected state must not write", r.URL.Path)
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	})
+
+	_, _, err := userAccountBuilder(client).disableAccount(context.Background(), disableAccountArgs(t, "42"))
+	if err == nil {
+		t.Fatalf("disableAccount: want error for unexpected enabled state, got nil")
+	}
+	if !strings.Contains(err.Error(), `unexpected enabled state ""`) {
+		t.Errorf("error = %v, want it to name the unexpected state", err)
+	}
+}
