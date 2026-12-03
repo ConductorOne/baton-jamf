@@ -377,7 +377,8 @@ func (o *userAccountResourceType) disableAccount(ctx context.Context, args *stru
 		return nil, writeAnnos, fmt.Errorf("jamf-connector: disable userAccount %d: %w", id, err)
 	}
 
-	// Read back post-write and report what the API actually says (I6/L1).
+	// Read back post-write and report what the API actually says, since Jamf
+	// can accept the PUT without the disable actually taking effect.
 	fresh, freshAnnos, err := o.client.GetUserAccountDetails(ctx, id)
 	if err != nil {
 		return nil, freshAnnos, fmt.Errorf("jamf-connector: disable userAccount %d: read back after disable: %w", id, err)
@@ -386,11 +387,11 @@ func (o *userAccountResourceType) disableAccount(ctx context.Context, args *stru
 		return nil, freshAnnos, status.Errorf(codes.FailedPrecondition,
 			"jamf-connector: disable userAccount %d: disable did not take effect, account still reports enabled state %q", id, fresh.Enabled)
 	}
-	// baton-sdk v0.48.0 has NO package-level annotations.Merge: Merge is a
-	// method (*Annotations).Merge(...*anypb.Any) at pkg/annotations/annotations.go:69
-	// and Annotations is []*anypb.Any (annotations.go:12). Combine the four
-	// annotation sources with append exactly as below; sibling handlers in
-	// userAccount.go never merge annotations, so there is no other idiom to mirror.
+	// There is no package-level annotations.Merge helper in baton-sdk
+	// v0.48.0, and Annotations is a plain slice, so the handler combines its
+	// annotation sources (pre-read, read-back, write, and fresh read) by
+	// appending them. Sibling handlers in userAccount.go never merge
+	// annotations, so there is no other idiom to mirror.
 	allAnnos := annos
 	allAnnos = append(allAnnos, readAnnos...)
 	allAnnos = append(allAnnos, writeAnnos...)

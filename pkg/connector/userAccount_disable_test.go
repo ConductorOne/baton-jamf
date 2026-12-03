@@ -93,7 +93,7 @@ func TestDisableAccount_AlreadyDisabledNoWrite(t *testing.T) {
 	}
 }
 
-// TestDisableAccount_MissingAccountIsNotFound covers L2: a missing account
+// TestDisableAccount_MissingAccountIsNotFound verifies a missing account
 // is unreachable, not already-achieved, so it must be a NotFound error
 // with zero PUTs.
 func TestDisableAccount_MissingAccountIsNotFound(t *testing.T) {
@@ -140,9 +140,9 @@ func TestDisableAccount_SelfGuard(t *testing.T) {
 	}
 }
 
-// TestDisableAccount_StateUnchangedIsError covers L1: if the account still
-// reports enabled after the PUT, that is an error naming the observed
-// state, never a fake success.
+// TestDisableAccount_StateUnchangedIsError verifies that if the account
+// still reports enabled after the PUT, that is an error naming the
+// observed state, never a fake success.
 func TestDisableAccount_StateUnchangedIsError(t *testing.T) {
 	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -167,7 +167,7 @@ func TestDisableAccount_StateUnchangedIsError(t *testing.T) {
 	}
 }
 
-// TestDisableAccount_PermissionDenied covers L3: a 403 on the write maps
+// TestDisableAccount_PermissionDenied verifies a 403 on the write maps
 // to PermissionDenied naming the required Jamf privilege.
 func TestDisableAccount_PermissionDenied(t *testing.T) {
 	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {

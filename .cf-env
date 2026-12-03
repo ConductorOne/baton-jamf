@@ -1,0 +1,7 @@
+# Sourced by this attempt's implementer/reviewer subagents.
+export GOCACHE="/data/squire/src/worktrees/CXH-2876-cf-261203rhlt/CXH-2876-cf-261203rhlt.12.5/.cache/go-build"
+export GOMODCACHE="/data/squire/src/worktrees/CXH-2876-cf-261203rhlt/CXH-2876-cf-261203rhlt.12.5/.cache/go-mod"
+export GOTMPDIR="/data/squire/src/worktrees/CXH-2876-cf-261203rhlt/CXH-2876-cf-261203rhlt.12.5/.cache/tmp"
+export CF_ATTEMPT_BEAD="CXH-2876-cf-261203rhlt.12.5"
+export CF_ATTEMPT_BRANCH="connector-farm/CXH-2876-cf-261203rhlt-CXH-2876-cf-261203rhlt.12.5-impl"
+export CF_BAZEL_OUTPUT_BASE="/data/squire/src/worktrees/CXH-2876-cf-261203rhlt/CXH-2876-cf-261203rhlt.12.5/.cache/bazel"
