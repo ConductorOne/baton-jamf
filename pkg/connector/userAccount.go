@@ -7,7 +7,9 @@ import (
 	"strconv"
 
 	"github.com/conductorone/baton-jamf/pkg/jamf"
+	configv1 "github.com/conductorone/baton-sdk/pb/c1/config/v1"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
+	"github.com/conductorone/baton-sdk/pkg/actions"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
 	"github.com/conductorone/baton-sdk/pkg/crypto"
@@ -15,6 +17,7 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 type userAccountResourceType struct {
@@ -33,7 +36,8 @@ const (
 const (
 	// enabledValue is the Jamf Classic API's string representation of an
 	// enabled account (as opposed to "Disabled").
-	enabledValue = "Enabled"
+	enabledValue  = "Enabled"
+	disabledValue = "Disabled"
 
 	// accessLevelGroupAccess is the Jamf Classic API access_level value
 	// meaning an account's rights come entirely from the groups it belongs
@@ -284,6 +288,123 @@ func (o *userAccountResourceType) Delete(ctx context.Context, resourceID *v2.Res
 		return nil, fmt.Errorf("jamf-connector: delete userAccount %d: %w", id, err)
 	}
 	return writeAnnos, nil
+}
+
+// ResourceActions registers the userAccount resource type's lifecycle
+// actions. Not gated by create-account-resource-type — lifecycle actions
+// work for both account types regardless of which one is configured for
+// creation, matching Delete's precedent.
+func (o *userAccountResourceType) ResourceActions(ctx context.Context, registry actions.ActionRegistry) error {
+	stateField := configv1.Field_builder{
+		Name:        "enabled",
+		DisplayName: "Enabled",
+		Description: "Final enabled state of the Jamf Pro account after the action.",
+		StringField: &configv1.StringField{},
+	}.Build()
+	schema := v2.BatonActionSchema_builder{
+		Name:        "disable-account",
+		DisplayName: "Disable account",
+		Description: "Disable a Jamf Pro console user account.",
+		ActionType:  []v2.ActionType{v2.ActionType_ACTION_TYPE_ACCOUNT_DISABLE},
+		Arguments: []*configv1.Field{
+			configv1.Field_builder{
+				Name:            "resource_id",
+				DisplayName:     "Resource ID",
+				Description:     "The userAccount resource to disable.",
+				IsRequired:      true,
+				ResourceIdField: &configv1.ResourceIdField{},
+			}.Build(),
+		},
+		ReturnTypes: []*configv1.Field{stateField},
+	}.Build()
+	return registry.Register(ctx, schema, o.disableAccount)
+}
+
+// disableAccount disables a Jamf Pro console user account. Idempotent:
+// if a pre-read shows the account is already "Disabled", the current
+// state is returned and no write is issued. Any other non-enabled state
+// (e.g. an empty string from a missing or renamed field) is an error,
+// not silent success. A missing account is NOT
+// idempotent success — it is a NotFound error. The action never disables
+// the account the connector authenticates as.
+func (o *userAccountResourceType) disableAccount(ctx context.Context, args *structpb.Struct) (*structpb.Struct, annotations.Annotations, error) {
+	ctx = jamf.WithFreshReads(ctx)
+
+	resourceID, ok := actions.GetResourceIDArg(args, "resource_id")
+	if !ok || resourceID.GetResourceType() != resourceTypeUserAccount.Id {
+		return nil, nil, status.Error(codes.InvalidArgument,
+			"jamf-connector: disable userAccount: args must carry a resource_id of resource type userAccount")
+	}
+	id, err := parseResourceID(resourceID.Resource, "jamf-connector: disable userAccount: invalid resource id")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	tokenDetails, annos, err := o.client.GetTokenDetails(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("jamf-connector: disable userAccount %d: read token details: %w", id, err)
+	}
+	if tokenDetails.Account.ID == strconv.Itoa(id) {
+		return nil, nil, status.Errorf(codes.FailedPrecondition,
+			"jamf-connector: refusing to disable userAccount %d: it is the account the connector authenticates with", id)
+	}
+
+	account, readAnnos, err := o.client.GetUserAccountDetails(ctx, id)
+	if err != nil {
+		if jamf.IsNotFoundError(err) {
+			return nil, nil, status.Errorf(codes.NotFound,
+				"jamf-connector: disable userAccount %d: account does not exist", id)
+		}
+		return nil, readAnnos, fmt.Errorf("jamf-connector: disable userAccount %d: read account: %w", id, err)
+	}
+	if account.Enabled == disabledValue {
+		// Already disabled. Idempotent success, no write.
+		return enabledResponse(account.Enabled), readAnnos, nil
+	}
+	if account.Enabled != enabledValue {
+		// Not "Enabled" and not "Disabled" — likely a missing or renamed
+		// field. Failing loudly beats reporting success without a write.
+		return nil, readAnnos, status.Errorf(codes.FailedPrecondition,
+			"jamf-connector: disable userAccount %d: account reports unexpected enabled state %q (expected %q or %q)", id, account.Enabled, enabledValue, disabledValue)
+	}
+
+	writeAnnos, err := o.client.UpdateUserAccountEnabled(ctx, id, account.Name, disabledValue)
+	if err != nil {
+		if status.Code(err) == codes.PermissionDenied {
+			return nil, writeAnnos, status.Errorf(codes.PermissionDenied,
+				"jamf-connector: disable userAccount %d: the Jamf service account lacks the Update Accounts privilege required to enable or disable accounts: %v", id, err)
+		}
+		return nil, writeAnnos, fmt.Errorf("jamf-connector: disable userAccount %d: %w", id, err)
+	}
+
+	// Read back post-write and report what the API actually says, since Jamf
+	// can accept the PUT without the disable actually taking effect.
+	fresh, freshAnnos, err := o.client.GetUserAccountDetails(ctx, id)
+	if err != nil {
+		return nil, freshAnnos, fmt.Errorf("jamf-connector: disable userAccount %d: read back after disable: %w", id, err)
+	}
+	if fresh.Enabled != disabledValue {
+		return nil, freshAnnos, status.Errorf(codes.FailedPrecondition,
+			"jamf-connector: disable userAccount %d: disable did not take effect, account reports enabled state %q (expected %q)", id, fresh.Enabled, disabledValue)
+	}
+	// There is no package-level annotations.Merge helper in baton-sdk
+	// v0.48.0, and Annotations is a plain slice, so the handler combines its
+	// annotation sources (pre-read, read-back, write, and fresh read) by
+	// appending them. Sibling handlers in userAccount.go never merge
+	// annotations, so there is no other idiom to mirror.
+	allAnnos := annos
+	allAnnos = append(allAnnos, readAnnos...)
+	allAnnos = append(allAnnos, writeAnnos...)
+	allAnnos = append(allAnnos, freshAnnos...)
+	return enabledResponse(fresh.Enabled), allAnnos, nil
+}
+
+// enabledResponse reports the account's final enabled state in the action
+// response's single "enabled" return field (the schema's stateField).
+func enabledResponse(enabled string) *structpb.Struct {
+	return &structpb.Struct{Fields: map[string]*structpb.Value{
+		"enabled": structpb.NewStringValue(enabled),
+	}}
 }
 
 func userAccountBuilder(client *jamf.Client) *userAccountResourceType {

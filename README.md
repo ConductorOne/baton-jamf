@@ -13,7 +13,7 @@ Check out [Baton](https://github.com/conductorone/baton) to learn more the proje
 | Account Deletion (Users, User Accounts) | Yes — except the user account the connector authenticates with |
 | Provisioning (Grant/Revoke) | Yes — Groups (`userAccount` principal only, Group Access accounts only), User Groups (static groups only), Sites (`user` principal only), Managed Devices (`assigned`, `user` principal only, opt-in — see Data Model below), Roles (built-in privilege sets and individual privileges, `userAccount`/`group` principal, see below). |
 
-Account creation/deletion and Grant/Revoke all require `-p`/`$BATON_PROVISIONING` to be set; without it the connector only syncs.
+Account creation/deletion and Grant/Revoke all require `-p`/`$BATON_PROVISIONING` to be set; without it the connector only syncs, plus supports the Disable account action (like deletion, it needs no extra configuration).
 
 Requires Jamf Pro 11.26.0 or later (`GET /api/v1/users` was added in 11.26.0). Managed Devices, which are opt-in, use the Jamf Pro API v4 computers-inventory endpoints, added in 11.30.0, and the v2 mobile-devices endpoints.
 
@@ -46,6 +46,7 @@ The Administrator privilege set covers everything. For least privilege, grant:
 | User Group Grant/Revoke (static group) | `Read Static User Groups`, `Update Static User Groups` |
 | Site Grant/Revoke (`user` principal) | `Read User`, `Update User` |
 | Managed Device Grant/Revoke | Computers: `Read Computers`, `Update Computers`, `Read User`. Mobile devices: `Read Mobile Devices`, `Update Mobile Devices`, `Read User`, plus `Assign Users to Mobile Devices` to Grant (clearing the assignee on Revoke doesn't need it) |
+| Disable user accounts (Disable account action) | `Read Accounts`, `Update Accounts` |
 
 `Read Accounts`/`Create Accounts`/`Update Accounts`/`Delete Accounts` cover both admin user accounts and admin groups; reading a group's members for Group Grant/Revoke needs `Read Account Groups`. Every write path reads the object first, so each `Update` privilege above needs its `Read` counterpart too.
 

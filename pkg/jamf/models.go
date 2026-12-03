@@ -317,6 +317,19 @@ type privilegesUpdateBody struct {
 	Privileges   *Privileges `xml:"privileges,omitempty"`
 }
 
+// UserAccountEnableUpdateBody is the minimal XML PUT body for
+// /JSSResource/accounts/userid/{id} used to enable or disable a Jamf Pro
+// console user account (see Client.UpdateUserAccountEnabled). It carries
+// only name and enabled: access_level, privilege_set, full_name, email and
+// site are omitted, so Jamf's field-level PUT merge leaves them untouched —
+// the same minimal-PUT reasoning as privilegesUpdateBody. The Classic API
+// rejects a PUT without <name>, so Name is always set by the caller.
+type UserAccountEnableUpdateBody struct {
+	XMLName xml.Name `xml:"account"`
+	Name    string   `xml:"name"`
+	Enabled string   `xml:"enabled"`
+}
+
 // GroupMembersUpdateBody is the minimal XML PUT body for
 // /JSSResource/accounts/groupid/{id} used for membership-only changes (see
 // Client.UpdateGroupMembers). It carries only name and members:
