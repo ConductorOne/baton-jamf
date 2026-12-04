@@ -117,8 +117,8 @@ func (o *userResourceType) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOp
 }
 
 // userCreationSchema declares the C1 UI form fields for creating a Jamf
-// directory user. The login/username itself comes from AccountInfo.Login
-// (a first-class field the C1 UI always collects), not from this profile map.
+// directory user. The username comes from AccountInfo.Login, which C1 sets
+// from the user's username or email, not from this profile map.
 func userCreationSchema() *v2.ConnectorAccountCreationSchema {
 	return &v2.ConnectorAccountCreationSchema{
 		FieldMap: map[string]*v2.ConnectorAccountCreationSchema_Field{

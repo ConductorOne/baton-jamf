@@ -34,7 +34,7 @@ The Jamf connector syncs the following resources:
 - **Roles**: Grant/Revoke sets or clears a `userAccount` or `group`'s role — the three built-in privilege sets (`Administrator`, `Auditor`, `Enrollment Only`) and every individual privilege are grantable; `Custom` itself is not a role you grant directly. Revoke moves the principal to `Custom` with only the `Read License Information` privilege, which can't be revoked itself. Individual privileges can only be granted while the principal is already `Custom`: revoke the current set first, then grant the individual privileges. A principal with a built-in set already holds each of its privileges: granting one succeeds without a change, and revoking one fails with `its privilege set includes it; change the privilege set instead`. **Group Access** accounts are rejected for Role Grant/Revoke — assign the role to the group instead. Changing a **Full** or **Site Access** account's role removes it from any admin group it belonged to.
 
 <Note>
-**Managed Devices is opt-in.** This resource type is off by default in C1 so existing connectors keep working after upgrading. Enable it by selecting the **Managed Device** resource type in the connector's sync configuration. Self-hosted runs sync it unless `--sync-resource-types`/`$BATON_SYNC_RESOURCE_TYPES` leaves it out. When enabled, the Jamf account used by the connector must additionally have the **Read Computers** and **Read Mobile Devices** privileges, or the sync will fail.
+**Managed Devices is opt-in.** This resource type is off by default in C1 so existing connectors keep working after upgrading. Enable it by selecting the **Managed Device** resource type in the connector's sync configuration. Self-hosted connectors follow the same selection. A command-line run that isn't connected to C1 syncs it unless `--sync-resource-types`/`$BATON_SYNC_RESOURCE_TYPES` leaves it out. When enabled, the Jamf account used by the connector must additionally have the **Read Computers** and **Read Mobile Devices** privileges, or the sync will fail.
 </Note>
 
 Requires Jamf Pro 11.26.0 or later (Managed Devices: 11.30.0).
@@ -43,11 +43,11 @@ Requires Jamf Pro 11.26.0 or later (Managed Devices: 11.30.0).
 
 The Jamf connector supports [automatic account provisioning and deprovisioning](/product/admin/account-provisioning).
 
-Jamf has two account types, and each connector creates only one of them. Choose it with the **Account Provisioning Target** configuration field: `user` (the default) creates directory **Users**, and `userAccount` creates Jamf Pro console admins (**User Accounts**). Deprovisioning deletes either type, except the account the connector signs in with. New accounts are enabled. A User Account gets a random password, returned once; a User has no password.
+Jamf has two account types, and each connector creates only one of them. Choose it with the **Account Provisioning Target** configuration field: `user` (the default) creates directory **Users**, and `userAccount` creates Jamf Pro console admins (**User Accounts**). Deprovisioning deletes either type, except the account the connector signs in with. New accounts are enabled. A User Account gets a random password; a User has no password.
 
 ### Fields
 
-The login is required, and so is **Access Level** for a User Account. All other fields are optional.
+**Access Level** is required for a User Account. All other fields are optional.
 
 | Field | Account type | Values | If empty |
 | :--- | :--- | :--- | :--- |
@@ -56,7 +56,7 @@ The login is required, and so is **Access Level** for a User Account. All other 
 | **Access Level** | User Accounts | `"Full Access"` or `"Group Access"` | Required |
 
 - **Access Level** decides which grants work once the account exists: `Group Access` for an account that gets access from Jamf admin groups (grant the **Group** entitlement), `Full Access` for an account that gets roles or privileges (grant the **Role** entitlement).
-- Mappings are CEL expressions, so write a fixed value with its quotes, for example `"Group Access"`. To choose it from what was requested, map **Access Level** to `requested_entitlement.app_resource_type.display_name == "Group" ? "Group Access" : "Full Access"`.
+- Mappings are CEL expressions. To choose **Access Level** from what was requested, map it to `requested_entitlement.app_resource_type == "group" ? "Group Access" : "Full Access"` (`app_resource_type` is the requested resource type's name in lowercase). A fixed value keeps its quotes, for example `"Group Access"`.
 - **Access Level** is case-sensitive, and a missing or unknown value fails the request before it reaches Jamf.
 
 The privileges the connector's Jamf account needs are in [Jamf account privileges](#jamf-account-privileges). If Jamf rejects a request, the task shows Jamf's reason.

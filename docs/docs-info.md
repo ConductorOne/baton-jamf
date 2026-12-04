@@ -23,20 +23,20 @@ Yes — account creation/deletion for **User** and **User Account**, plus Grant/
 | Resource | Grant | Revoke | Create | Delete |
 |----------|-------|--------|--------|--------|
 | **User** | - | - | ✅ Creates a Jamf directory user (`POST /JSSResource/users/id/0`) | ✅ Deletes a Jamf directory user (`DELETE /api/v1/users/{id}`) |
-| **User Account** | - | - | ✅ Creates a Jamf Pro console admin account (`POST /JSSResource/accounts/userid/0`), with a C1-generated random password returned as plaintext | ✅ Deletes a Jamf Pro console admin account (`DELETE /api/v1/accounts/{id}`), except the one the connector authenticates with |
+| **User Account** | - | - | ✅ Creates a Jamf Pro console admin account (`POST /JSSResource/accounts/userid/0`), with a random password the connector generates, returned encrypted to C1 | ✅ Deletes a Jamf Pro console admin account (`DELETE /api/v1/accounts/{id}`), except the one the connector authenticates with |
 | **Group** | ✅ `userAccount`, Group Access only | ✅ | - | - |
 | **User Group** | ✅ `user`, static groups only | ✅ | - | - |
 | **Role** | ✅ `userAccount`/`group` | ✅ | - | - |
 | **Site** | ✅ `user` only | ✅ | - | - |
 | **Managed Device** | ✅ `user` (`assigned`), opt-in | ✅ | - | - |
 
-**Important:** Jamf has two distinct, unrelated account types that both map to the `user` trait — directory Users and console admin User Accounts. The Jamf Pro platform (and this connector) only supports creating **one** of the two types per connector instance, controlled by the `create-account-resource-type` config field (`user` default, or `userAccount`). Deletion is **not** gated by this setting — both types can always be deleted regardless of which one is configured for creation.
+**Important:** Jamf has two distinct, unrelated account types that both map to the `user` trait — directory Users and console admin User Accounts. C1 supports creating only **one** of the two types per connector instance, controlled by the `create-account-resource-type` config field (`user` default, or `userAccount`). Deletion is **not** gated by this setting — both types can always be deleted regardless of which one is configured for creation.
 
 Only the configured target advertises account creation; Delete works for both types.
 
 ### 3. Managed Devices is opt-in
 
-Managed Devices is off by default in C1 so existing connectors keep working after upgrading. Self-hosted runs sync it with every other type; to skip it, set `BATON_SYNC_RESOURCE_TYPES` (or `--sync-resource-types`) to `user,userAccount,group,userGroup,role,site`. Provisioning for devices is only available when `managedDevice` is included in the sync.
+Managed Devices is off by default in C1 so existing connectors keep working after upgrading. Self-hosted connectors follow the same C1 selection, because C1 sends the resource types with each sync. A run not connected to C1 syncs it with every other type; to skip it, set `BATON_SYNC_RESOURCE_TYPES` (or `--sync-resource-types`) to `user,userAccount,group,userGroup,role,site`. Provisioning for devices is only available when `managedDevice` is included in the sync.
 
 ## Connector Credentials
 
@@ -61,7 +61,7 @@ For `api-client`, create an API role with the required privileges and an API cli
 
 The connector signs in either as a local Jamf Pro user account (`username-password`, the default) or as a Jamf Pro API client (`api-client`), selected with `--auth-method`. A local account can still authenticate to the API even when SSO is enabled for the Jamf Pro server; an API client needs no user account.
 
-See the "Jamf account privileges" section of the README / connector docs page for the least-privilege Jamf privileges required per capability.
+See "Required Jamf privileges" in the README or "Jamf account privileges" on the connector docs page for the least-privilege Jamf privileges required per capability.
 
 ## Additional Notes
 
@@ -70,7 +70,7 @@ See the "Jamf account privileges" section of the README / connector docs page fo
 None identified — every endpoint below is part of standard Jamf Pro, not gated behind a separate add-on or tier. The connector uses both the Classic API (`/JSSResource/*`) and the Jamf Pro API (`/api/*`):
 
 - Classic API: `/JSSResource/users`, `/JSSResource/accounts`, `/JSSResource/usergroups`, `/JSSResource/sites` (and their `/id/{id}` and create/update variants) — see the links below.
-- Jamf Pro API: `POST /api/v1/auth/token` or `POST /api/v1/oauth/token` (authentication), `GET /api/v1/auth` (validation and the delete self-check), `GET /api/v1/api-role-privileges` (Role sync), `GET /api/v1/users` (User sync and managed device owner lookup), `GET /api/v1/accounts` (User Account sync, Role and Site grants), `DELETE /api/v1/users/{id}` and `DELETE /api/v1/accounts/{id}` (User and User Account Delete), `GET /api/v1/account-groups/{id}` (Group Grant/Revoke), `GET /api/v1/sites/{id}/objects` (Site grants), `GET /api/v4/computers-inventory` and `PATCH /api/v4/computers-inventory-detail/{id}` (Managed Device computers), `GET`/`PATCH /api/v2/mobile-devices[/{id}]` (Managed Device mobile devices).
+- Jamf Pro API: `POST /api/v1/auth/token` or `POST /api/v1/oauth/token` (authentication), `GET /api/v1/auth` (validation and the delete self-check), `GET /api/v1/api-role-privileges` (Role sync), `GET /api/v1/users` (User sync and managed device owner lookup), `GET /api/v1/accounts` (User Account sync, Role and Site grants), `DELETE /api/v1/users/{id}` and `DELETE /api/v1/accounts/{id}` (User and User Account Delete), `GET /api/v1/account-groups/{id}` (Group Grant/Revoke), `GET /api/v1/sites/{id}/objects` (Site grants), `GET /api/v4/computers-inventory` and `GET`/`PATCH /api/v4/computers-inventory-detail/{id}` (Managed Device computers), `GET /api/v2/mobile-devices`, `GET /api/v2/mobile-devices/{id}/detail` and `PATCH /api/v2/mobile-devices/{id}` (Managed Device mobile devices).
 
 Version requirements: Jamf Pro 11.26.0 or later. `GET /api/v1/users` was added in [11.26.0](https://developer.jamf.com/jamf-pro/changelog/11260-additions), `GET /api/v1/accounts` in [11.20.0](https://developer.jamf.com/jamf-pro/changelog/11200-additions), `GET /api/v1/sites/{id}/objects` in [11.2.0](https://developer.jamf.com/jamf-pro/changelog/1120-additions) and `GET /api/v1/api-role-privileges` in [10.49.0](https://developer.jamf.com/jamf-pro/changelog/10490-additions) (Jamf Pro API changelog); an older instance fails the sync with `FailedPrecondition` naming the missing endpoint. Managed Devices (opt-in) need [11.30.0](https://developer.jamf.com/jamf-pro/changelog/11300-additions) for `/api/v4/computers-inventory`.
 

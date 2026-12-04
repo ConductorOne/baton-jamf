@@ -66,9 +66,10 @@ it nothing). For accounts C1 creates, set the `access_level` profile field to
 directory (LDAP) groups: their membership is managed by the directory and the
 connector does not detect them.
 
-Smart User Groups cannot be granted/revoked (membership is computed from
-criteria, not assignable) — the connector rejects these before calling the
-Jamf API. Site Grant/Revoke is only provisionable for the `user` principal;
+Smart User Groups cannot be granted/revoked: Grant fails with
+`cannot grant membership on smart user group <id> — membership is computed from
+criteria, not assignable` and Revoke with `cannot revoke membership on smart
+user group <id>`. Site Grant/Revoke is only provisionable for the `user` principal;
 `userGroup`/`userAccount`/`group` site membership remains sync-only (single-
 valued/exclusive, not a true membership list). Managed Device `assigned` is
 single-valued — granting it to a new user displaces whichever user was
@@ -122,9 +123,9 @@ Validation adds one request, plus one token request per new process (each Lambda
 `--create-account-resource-type` (`$BATON_CREATE_ACCOUNT_RESOURCE_TYPE`) picks
 the account type C1 creates: `user` (default, directory users) or
 `userAccount` (Jamf Pro console admins). New accounts are enabled. A
-`userAccount` gets a random password, returned once, as plaintext; a `user` has no password.
+`userAccount` gets a random password; a `user` has no password.
 
-The login is required, and so is `access_level` for a `userAccount`. All other profile fields are optional:
+The login is required (C1 sets it automatically), and so is `access_level` for a `userAccount`. All other profile fields are optional:
 
 | Field | Account type | Values | If empty |
 | :--- | :--- | :--- | :--- |
@@ -136,9 +137,11 @@ The login is required, and so is `access_level` for a `userAccount`. All other p
   for an account that gets access from Jamf admin groups (grant the Group
   entitlement), `Full Access` for an account that gets roles or privileges (grant
   the Role entitlement).
-- C1 mappings are CEL expressions, so a fixed value keeps its quotes, for example
-  `"Group Access"`. To choose it from what was requested, map `access_level` to
-  `requested_entitlement.app_resource_type.display_name == "Group" ? "Group Access" : "Full Access"`.
+- C1 mappings are CEL expressions. To choose `access_level` from what was requested,
+  map it to
+  `requested_entitlement.app_resource_type == "group" ? "Group Access" : "Full Access"`
+  (`app_resource_type` is the requested resource type's name in lowercase). A fixed
+  value keeps its quotes, for example `"Group Access"`.
 - `access_level` is case-sensitive, and a missing or unknown value fails the request
   before it reaches Jamf.
 
@@ -185,9 +188,9 @@ baton resources
 - User Groups
 - Roles
 - Sites
-- Managed Devices — opt-in in C1. Self-hosted runs sync it along with every
-  other type unless `--sync-resource-types`/`$BATON_SYNC_RESOURCE_TYPES`
-  leaves it out (e.g. `user,userAccount,group,userGroup,role,site`).
+- Managed Devices — opt-in in C1, for cloud-hosted and self-hosted connectors
+  alike. A run not connected to C1 syncs it unless `--sync-resource-types`/`$BATON_SYNC_RESOURCE_TYPES` leaves
+  it out (e.g. `user,userAccount,group,userGroup,role,site`).
   Provisioning for devices is only available when `managedDevice` is
   included in the sync.
 
@@ -211,6 +214,7 @@ Usage:
 
 Available Commands:
   capabilities       Get connector capabilities
+  check-update       Check whether a newer stable connector release is available
   completion         Generate the autocompletion script for the specified shell
   config             Get the connector config schema
   health-check       Check the health of a running connector
