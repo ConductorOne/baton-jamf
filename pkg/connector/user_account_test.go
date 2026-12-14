@@ -25,9 +25,9 @@ func TestUserAccountDelete_RefusesTheConnectorsOwnAccount(t *testing.T) {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 	})
-	builder := userAccountBuilder(client)
+	builder := newUserAccountBuilder(client)
 
-	_, err := builder.Delete(context.Background(), &v2.ResourceId{ResourceType: resourceTypeUserAccount.Id, Resource: "7"}, nil)
+	_, err := builder.Delete(context.Background(), &v2.ResourceId{ResourceType: userAccountResourceType.Id, Resource: "7"}, nil)
 
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("Delete own account err = %v, want FailedPrecondition", err)

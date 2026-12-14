@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	ent "github.com/conductorone/baton-sdk/pkg/types/entitlement"
 	"github.com/conductorone/baton-sdk/pkg/types/grant"
@@ -20,16 +20,16 @@ import (
 
 func siteEntitlement(t *testing.T, siteID int) *v2.Entitlement {
 	t.Helper()
-	resource, err := siteResource(&jamf.Site{BaseType: jamf.BaseType{ID: siteID, Name: "HQ"}}, nil)
+	resource, err := siteResource(&client.Site{BaseType: client.BaseType{ID: siteID, Name: "HQ"}}, nil)
 	if err != nil {
 		t.Fatalf("siteResource: %v", err)
 	}
-	return ent.NewAssignmentEntitlement(resource, memberEntitlement, ent.WithGrantableTo(resourceTypeUser))
+	return ent.NewAssignmentEntitlement(resource, memberEntitlement, ent.WithGrantableTo(userResourceType))
 }
 
 func userGroupPrincipal(t *testing.T, groupID int) *v2.Resource {
 	t.Helper()
-	r, err := userGroupResource(&jamf.UserGroup{BaseType: jamf.BaseType{ID: groupID, Name: "Group"}}, nil)
+	r, err := userGroupResource(&client.UserGroup{BaseType: client.BaseType{ID: groupID, Name: "Group"}}, nil)
 	if err != nil {
 		t.Fatalf("userGroupResource: %v", err)
 	}
@@ -84,7 +84,7 @@ func jamfUserSitesStatefulHandler(t *testing.T, sitesBeforePut, sitesAfterPut []
 func TestSiteGrant_UserNotYetMember_IssuesPUT(t *testing.T) {
 	var putBody []byte
 	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1}, &putBody))
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	grants, annos, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err != nil {
@@ -107,11 +107,11 @@ func TestSiteGrant_UserNotYetMember_IssuesPUT(t *testing.T) {
 // TestSiteGrant_UserAlreadyMember_MapsToGrantAlreadyExists exercises the
 // idempotency mapping for Grant: when the user's sites already include the
 // site, Grant returns the grant with a GrantAlreadyExists
-// annotation and no write, mirroring userGroup.go's Grant pattern.
+// annotation and no write, mirroring user_group.go's Grant pattern.
 func TestSiteGrant_UserAlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBody []byte
 	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{2}, &putBody))
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	grants, annos, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err != nil {
@@ -131,7 +131,7 @@ func TestSiteGrant_UserAlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 func TestSiteRevoke_UserIsMember_IssuesPUT(t *testing.T) {
 	var putBody []byte
 	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1, 2}, &putBody))
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -152,12 +152,12 @@ func TestSiteRevoke_UserIsMember_IssuesPUT(t *testing.T) {
 // TestSiteRevoke_UserNotMember_MapsToGrantAlreadyRevoked exercises the
 // idempotency mapping for Revoke: when RemoveUserSite reports the user is
 // already absent from the site, Revoke returns a GrantAlreadyRevoked
-// annotation instead of a plain success, mirroring userGroup.go's Revoke
+// annotation instead of a plain success, mirroring user_group.go's Revoke
 // pattern.
 func TestSiteRevoke_UserNotMember_MapsToGrantAlreadyRevoked(t *testing.T) {
 	var putBody []byte
 	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1}, &putBody))
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -181,7 +181,7 @@ func TestSiteRevoke_UserDeleted_MapsToGrantAlreadyRevoked(t *testing.T) {
 	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -194,7 +194,7 @@ func TestSiteRevoke_UserDeleted_MapsToGrantAlreadyRevoked(t *testing.T) {
 }
 
 func TestSiteGrant_NonUserPrincipal_Errors(t *testing.T) {
-	s := siteBuilder(nil, true, true, true)
+	s := newSiteBuilder(nil, true, true, true)
 	_, _, err := s.Grant(context.Background(), userGroupPrincipal(t, 7), siteEntitlement(t, 2))
 	if err == nil {
 		t.Fatal("expected an error granting site membership to a non-user principal")
@@ -202,7 +202,7 @@ func TestSiteGrant_NonUserPrincipal_Errors(t *testing.T) {
 }
 
 func TestSiteRevoke_NonUserPrincipal_Errors(t *testing.T) {
-	s := siteBuilder(nil, true, true, true)
+	s := newSiteBuilder(nil, true, true, true)
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userGroupPrincipal(t, 7).Id)
 	_, err := s.Revoke(context.Background(), gr)
 	if err == nil {
@@ -220,7 +220,7 @@ func TestSiteGrant_UserDeleted_ReturnsNotFound(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNotFound)
 	})
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	_, _, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err == nil {
@@ -238,7 +238,7 @@ func TestSiteGrant_UserDeleted_ReturnsNotFound(t *testing.T) {
 func TestSiteGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	var putBody []byte
 	client := newTestJamfClient(t, jamfUserSitesStatefulHandler(t, []int{1}, []int{1}, http.StatusConflict, &putBody))
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	_, _, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err == nil {
@@ -259,7 +259,7 @@ func TestSiteGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 func TestSiteRevoke_LastSite_SendsExplicitEmptySitesElement(t *testing.T) {
 	var putBody []byte
 	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{2}, &putBody))
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -280,7 +280,7 @@ func TestSiteRevoke_LastSite_SendsExplicitEmptySitesElement(t *testing.T) {
 func TestSiteRevoke_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	var putBody []byte
 	client := newTestJamfClient(t, jamfUserSitesStatefulHandler(t, []int{1, 2}, []int{1, 2}, http.StatusConflict, &putBody))
-	s := siteBuilder(client, true, true, true)
+	s := newSiteBuilder(client, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	_, err := s.Revoke(context.Background(), gr)
@@ -298,23 +298,23 @@ func TestSiteRevoke_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 // Site grants walk the site's users, then its user groups, then the accounts assigned to it, one page per call.
 func TestSiteGrants_WalksUsersUserGroupsThenAdmins(t *testing.T) {
 	siteAuditor := testAccount(7, privilegeSetAuditor)
-	siteAuditor.Site = jamf.BaseType{ID: 1}
+	siteAuditor.Site = client.BaseType{ID: 1}
 	siteCustom := testAccount(8, privilegeSetCustom)
-	siteCustom.Site = jamf.BaseType{ID: 1}
+	siteCustom.Site = client.BaseType{ID: 1}
 	otherSiteAuditor := testAccount(9, privilegeSetAuditor)
-	otherSiteAuditor.Site = jamf.BaseType{ID: 2}
+	otherSiteAuditor.Site = client.BaseType{ID: 2}
 	noSiteAuditor := testAccount(10, privilegeSetAuditor)
 
-	userIDs := idRange(1, jamf.SiteObjectsPageSize+50) // a full page and a short one
+	userIDs := idRange(1, client.SiteObjectsPageSize+50) // a full page and a short one
 	userGroupIDs := idRange(500, 30)
-	fixture := newAdminFixture(t, []jamf.UserAccount{siteAuditor, siteCustom, otherSiteAuditor, noSiteAuditor}, nil)
+	fixture := newAdminFixture(t, []client.UserAccount{siteAuditor, siteCustom, otherSiteAuditor, noSiteAuditor}, nil)
 	fixture.siteObjects = map[string][]int{
 		"1/User":       userIDs,
 		"1/User Group": userGroupIDs,
 		"2/User":       {999},
 	}
-	builder := siteBuilder(fixture.client(), true, true, true)
-	site, err := siteResource(&jamf.Site{BaseType: jamf.BaseType{ID: 1, Name: "Site 1"}}, nil)
+	builder := newSiteBuilder(fixture.client(), true, true, true)
+	site, err := siteResource(&client.Site{BaseType: client.BaseType{ID: 1, Name: "Site 1"}}, nil)
 	if err != nil {
 		t.Fatalf("siteResource: %v", err)
 	}
@@ -352,11 +352,11 @@ func TestSiteGrants_WalksUsersUserGroupsThenAdmins(t *testing.T) {
 // A sync without userAccount reads no accounts, so a missing Read Accounts can't fail it.
 func TestSiteGrants_SkipsAdminsWhenUserAccountNotSynced(t *testing.T) {
 	siteAuditor := testAccount(7, privilegeSetAuditor)
-	siteAuditor.Site = jamf.BaseType{ID: 1}
-	fixture := newAdminFixture(t, []jamf.UserAccount{siteAuditor}, nil)
+	siteAuditor.Site = client.BaseType{ID: 1}
+	fixture := newAdminFixture(t, []client.UserAccount{siteAuditor}, nil)
 	fixture.siteObjects = map[string][]int{"1/User": {1}, "1/User Group": {500}}
-	builder := siteBuilder(fixture.client(), true, true, false)
-	site, err := siteResource(&jamf.Site{BaseType: jamf.BaseType{ID: 1, Name: "Site 1"}}, nil)
+	builder := newSiteBuilder(fixture.client(), true, true, false)
+	site, err := siteResource(&client.Site{BaseType: client.BaseType{ID: 1, Name: "Site 1"}}, nil)
 	if err != nil {
 		t.Fatalf("siteResource: %v", err)
 	}
@@ -374,8 +374,8 @@ func TestSiteGrants_SkipsAdminsWhenUserAccountNotSynced(t *testing.T) {
 // With none of its principal types synced, site Grants pushes no phase and must end without a read, not panic.
 func TestSiteGrants_ReadsNothingWhenNoPrincipalTypeSynced(t *testing.T) {
 	fixture := newAdminFixture(t, nil, nil)
-	builder := siteBuilder(fixture.client(), false, false, false)
-	site, err := siteResource(&jamf.Site{BaseType: jamf.BaseType{ID: 1, Name: "Site 1"}}, nil)
+	builder := newSiteBuilder(fixture.client(), false, false, false)
+	site, err := siteResource(&client.Site{BaseType: client.BaseType{ID: 1, Name: "Site 1"}}, nil)
 	if err != nil {
 		t.Fatalf("siteResource: %v", err)
 	}

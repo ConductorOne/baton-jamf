@@ -1,4 +1,4 @@
-package jamf
+package client
 
 import (
 	"encoding/json"

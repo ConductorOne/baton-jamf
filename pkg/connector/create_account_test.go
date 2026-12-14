@@ -56,7 +56,7 @@ func TestCreateAccount_ConflictIsCheckedAgainstTheLookup(t *testing.T) {
 			lookupPath: "/JSSResource/accounts/username/jdoe",
 			lookupBody: map[string]any{"account": map[string]any{"id": 42, "name": "jdoe"}},
 			create: func(t *testing.T, handler http.HandlerFunc) (connectorbuilder.CreateAccountResponse, error) {
-				creator := &provisionableUserAccountType{userAccountBuilder(newTestJamfClient(t, handler))}
+				creator := &provisionableUserAccountType{newUserAccountBuilder(newTestJamfClient(t, handler))}
 				accountInfo, credentialOptions := createAccountRequest(t, map[string]any{profileFieldAccessLevel: accessLevelFullAccess})
 				response, _, _, err := creator.CreateAccount(context.Background(), accountInfo, credentialOptions)
 				return response, err
@@ -68,7 +68,7 @@ func TestCreateAccount_ConflictIsCheckedAgainstTheLookup(t *testing.T) {
 			lookupPath: "/JSSResource/users/name/jdoe",
 			lookupBody: map[string]any{"user": map[string]any{"id": 42, "name": "jdoe"}},
 			create: func(t *testing.T, handler http.HandlerFunc) (connectorbuilder.CreateAccountResponse, error) {
-				creator := &provisionableUserType{userBuilder(newTestJamfClient(t, handler), false)}
+				creator := &provisionableUserType{newUserBuilder(newTestJamfClient(t, handler), false)}
 				accountInfo, credentialOptions := createAccountRequest(t, map[string]any{})
 				response, _, _, err := creator.CreateAccount(context.Background(), accountInfo, credentialOptions)
 				return response, err
@@ -141,7 +141,7 @@ func TestUserAccountCreateAccount_SendsTheFormFields(t *testing.T) {
 			t.Fatalf("unexpected request %s %s", request.Method, request.URL.Path)
 		}
 	})
-	creator := &provisionableUserAccountType{userAccountBuilder(client)}
+	creator := &provisionableUserAccountType{newUserAccountBuilder(client)}
 	accountInfo, credentialOptions := createAccountRequest(t, map[string]any{
 		profileFieldAccessLevel: accessLevelGroupAccess,
 		profileFieldFullName:    "Jane Doe",
@@ -197,7 +197,7 @@ func TestUserAccountCreateAccount_RejectsAccessJamfWouldNotApply(t *testing.T) {
 			client := newTestJamfClient(t, func(writer http.ResponseWriter, request *http.Request) {
 				t.Fatalf("unexpected request %s %s", request.Method, request.URL.Path)
 			})
-			creator := &provisionableUserAccountType{userAccountBuilder(client)}
+			creator := &provisionableUserAccountType{newUserAccountBuilder(client)}
 			accountInfo, credentialOptions := createAccountRequest(t, testCase.profile)
 			_, _, _, err := creator.CreateAccount(context.Background(), accountInfo, credentialOptions)
 			if status.Code(err) != codes.InvalidArgument {

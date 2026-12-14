@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 )
 
 // adminFixture is a fake Jamf for the role, group and site syncers: the Pro accounts list (siteId filter, any
@@ -17,8 +17,8 @@ import (
 // catalog. It records every request so tests can assert what the syncers asked for.
 type adminFixture struct {
 	t        *testing.T
-	accounts []jamf.UserAccount
-	groups   []jamf.Group
+	accounts []client.UserAccount
+	groups   []client.Group
 	catalog  []string
 	// siteObjects maps "<siteID>/<objectType>" to the object IDs, ascending.
 	siteObjects map[string][]int
@@ -35,12 +35,12 @@ type accountsRequest struct {
 	pageSize int
 }
 
-func newAdminFixture(t *testing.T, accounts []jamf.UserAccount, groups []jamf.Group) *adminFixture {
+func newAdminFixture(t *testing.T, accounts []client.UserAccount, groups []client.Group) *adminFixture {
 	t.Helper()
 	return &adminFixture{t: t, accounts: accounts, groups: groups}
 }
 
-func (fixture *adminFixture) client() *jamf.Client {
+func (fixture *adminFixture) client() *client.Client {
 	return newTestJamfClient(fixture.t, fixture.ServeHTTP)
 }
 
@@ -74,7 +74,7 @@ func (fixture *adminFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/api/v1/api-role-privileges":
-		encodeJSON(fixture.t, w, jamf.PrivilegesResponse{Privileges: fixture.catalog})
+		encodeJSON(fixture.t, w, client.PrivilegesResponse{Privileges: fixture.catalog})
 	case r.URL.Path == "/api/v1/accounts":
 		fixture.serveAccounts(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/sites/"):
@@ -83,7 +83,7 @@ func (fixture *adminFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		accountID := accountIDFromPath(fixture.t, r.URL.Path)
 		for _, account := range fixture.accounts {
 			if account.ID == accountID && !slices.Contains(fixture.deletedAccountIDs, accountID) {
-				encodeJSON(fixture.t, w, jamf.UserAccountResponse{UserAccount: account})
+				encodeJSON(fixture.t, w, client.UserAccountResponse{UserAccount: account})
 				return
 			}
 		}
@@ -92,7 +92,7 @@ func (fixture *adminFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		groupID := accountIDFromPath(fixture.t, r.URL.Path)
 		for _, group := range fixture.groups {
 			if group.ID == groupID {
-				encodeJSON(fixture.t, w, jamf.GroupResponse{Group: group})
+				encodeJSON(fixture.t, w, client.GroupResponse{Group: group})
 				return
 			}
 		}
@@ -121,7 +121,7 @@ func (fixture *adminFixture) serveAccounts(w http.ResponseWriter, r *http.Reques
 	switch {
 	case filter == "":
 	case found && field == "siteId" && siteIDErr == nil:
-		matching = slices.DeleteFunc(matching, func(account jamf.UserAccount) bool { return account.Site.ID != siteID })
+		matching = slices.DeleteFunc(matching, func(account client.UserAccount) bool { return account.Site.ID != siteID })
 	default:
 		fixture.t.Errorf("unexpected accounts filter %q", filter)
 		http.Error(w, "bad filter", http.StatusBadRequest)
@@ -131,7 +131,7 @@ func (fixture *adminFixture) serveAccounts(w http.ResponseWriter, r *http.Reques
 	fixture.accountsRequests = append(fixture.accountsRequests, accountsRequest{filter: filter, pageSize: pageSize})
 	fixture.mu.Unlock()
 
-	slices.SortFunc(matching, func(left, right jamf.UserAccount) int { return left.ID - right.ID })
+	slices.SortFunc(matching, func(left, right client.UserAccount) int { return left.ID - right.ID })
 	start := min(page*pageSize, len(matching))
 	end := min(start+pageSize, len(matching))
 	results := make([]map[string]any, 0, end-start)
@@ -153,7 +153,7 @@ func (fixture *adminFixture) serveSiteObjects(w http.ResponseWriter, r *http.Req
 	page, pageErr := strconv.Atoi(query.Get("page"))
 	pageSize, pageSizeErr := strconv.Atoi(query.Get("page-size"))
 	objectType := strings.TrimSuffix(strings.TrimPrefix(query.Get("filter"), `objectType=="`), `"`)
-	if pageErr != nil || pageSizeErr != nil || pageSize != jamf.SiteObjectsPageSize || query.Get("sort") != "objectId:asc" || objectType == "" {
+	if pageErr != nil || pageSizeErr != nil || pageSize != client.SiteObjectsPageSize || query.Get("sort") != "objectId:asc" || objectType == "" {
 		fixture.t.Errorf("unexpected site objects query %q", r.URL.RawQuery)
 		http.Error(w, "bad query", http.StatusBadRequest)
 		return
@@ -180,9 +180,9 @@ func accountIDFromPath(t *testing.T, path string) int {
 	return id
 }
 
-func testAccount(id int, privilegeSet string) jamf.UserAccount {
-	return jamf.UserAccount{
-		BaseType:     jamf.BaseType{ID: id, Name: fmt.Sprintf("account%d", id)},
+func testAccount(id int, privilegeSet string) client.UserAccount {
+	return client.UserAccount{
+		BaseType:     client.BaseType{ID: id, Name: fmt.Sprintf("account%d", id)},
 		AccessLevel:  "Full Access",
 		PrivilegeSet: privilegeSet,
 	}

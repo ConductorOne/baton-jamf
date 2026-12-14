@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	"github.com/conductorone/baton-sdk/pkg/session"
 	"github.com/conductorone/baton-sdk/pkg/types/sessions"
@@ -29,7 +29,7 @@ type userGroupMemberPage struct {
 }
 
 // privilegeCatalog returns the individual privileges Jamf offers, read once per sync.
-func privilegeCatalog(ctx context.Context, store sessions.SessionStore, client *jamf.Client) ([]string, annotations.Annotations, error) {
+func privilegeCatalog(ctx context.Context, store sessions.SessionStore, client *client.Client) ([]string, annotations.Annotations, error) {
 	catalog, found, err := session.GetJSON[[]string](ctx, store, privilegeCatalogKey)
 	if err != nil {
 		return nil, nil, err
@@ -49,7 +49,7 @@ func privilegeCatalog(ctx context.Context, store sessions.SessionStore, client *
 }
 
 // privilegeCatalogSet returns the privilege catalog as a set, for checking an account's or group's privileges.
-func privilegeCatalogSet(ctx context.Context, store sessions.SessionStore, client *jamf.Client) (map[string]struct{}, annotations.Annotations, error) {
+func privilegeCatalogSet(ctx context.Context, store sessions.SessionStore, client *client.Client) (map[string]struct{}, annotations.Annotations, error) {
 	privileges, annos, err := privilegeCatalog(ctx, store, client)
 	if err != nil {
 		return nil, nil, err
@@ -62,7 +62,7 @@ func privilegeCatalogSet(ctx context.Context, store sessions.SessionStore, clien
 }
 
 // cacheUserIDs stores each user's username and email -> user id.
-func cacheUserIDs(ctx context.Context, store sessions.SessionStore, users []jamf.ProUser) error {
+func cacheUserIDs(ctx context.Context, store sessions.SessionStore, users []client.ProUser) error {
 	userIDs := userIDsByLookupKey(users)
 
 	// Pages come in id order, so a key an earlier page stored keeps its lower id.
@@ -83,7 +83,7 @@ func cachedUserIDs(ctx context.Context, store sessions.SessionStore, keys []stri
 }
 
 // userIDsByLookupKey maps each user's username and email to the user id. Users come ordered by id, so the lowest wins.
-func userIDsByLookupKey(users []jamf.ProUser) map[string]string {
+func userIDsByLookupKey(users []client.ProUser) map[string]string {
 	userIDs := make(map[string]string, len(users)*2)
 	for _, user := range users {
 		for _, value := range []string{user.Username, user.Email} {
@@ -121,11 +121,11 @@ func userGroupMemberPageKey(userGroupID, cursor int) string {
 }
 
 // cacheGroupDetails stores an admin group's detail for its later grants pages.
-func cacheGroupDetails(ctx context.Context, store sessions.SessionStore, groupID int, group *jamf.Group) error {
+func cacheGroupDetails(ctx context.Context, store sessions.SessionStore, groupID int, group *client.Group) error {
 	return session.SetJSON(ctx, store, strconv.Itoa(groupID), group, groupDetailsNamespace)
 }
 
 // cachedGroupDetails returns the stored detail of an admin group.
-func cachedGroupDetails(ctx context.Context, store sessions.SessionStore, groupID int) (jamf.Group, bool, error) {
-	return session.GetJSON[jamf.Group](ctx, store, strconv.Itoa(groupID), groupDetailsNamespace)
+func cachedGroupDetails(ctx context.Context, store sessions.SessionStore, groupID int) (client.Group, bool, error) {
+	return session.GetJSON[client.Group](ctx, store, strconv.Itoa(groupID), groupDetailsNamespace)
 }

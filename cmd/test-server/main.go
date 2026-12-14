@@ -16,7 +16,7 @@
 //
 // Usage:
 //
-//	go run ./test-server
+//	go run ./cmd/test-server
 //
 // Connect the connector with:
 //
@@ -84,7 +84,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 )
 
 const (
@@ -145,7 +145,7 @@ var knownPrivilegeNames = []string{
 // leaving privileges empty. The actual contents are arbitrary — this is not a
 // real expansion of any specific built-in set, just something large and
 // non-empty that a correct connector write must never trigger.
-var copiedFullPrivilegeList = jamf.Privileges{
+var copiedFullPrivilegeList = client.Privileges{
 	JSSObjects: []string{privilegeReadUser, privilegeUpdateUser, privilegeReadAdvancedComputerSearches, privilegeUpdateAdvancedComputerSearches, privilegeReadLicenseInformation},
 }
 
@@ -155,7 +155,7 @@ var copiedFullPrivilegeList = jamf.Privileges{
 // returning an empty list — the exact contents are arbitrary here, only
 // "non-empty" matters: the connector emits the ones in the catalog as the
 // principal's immutable privilege grants.
-var expandedBuiltInPrivileges = jamf.Privileges{
+var expandedBuiltInPrivileges = client.Privileges{
 	JSSObjects: []string{privilegeReadUser, privilegeUpdateUser, privilegeReadAdvancedComputerSearches, privilegeReadLicenseInformation},
 }
 
@@ -164,7 +164,7 @@ var expandedBuiltInPrivileges = jamf.Privileges{
 // expandedBuiltInPrivileges; Custom reports exactly what's stored, with
 // privilegeReadLicenseInformation guaranteed present (Jamf never lets it be
 // absent from a Custom set).
-func privilegesForRead(privilegeSet string, stored jamf.Privileges) jamf.Privileges {
+func privilegesForRead(privilegeSet string, stored client.Privileges) client.Privileges {
 	if privilegeSet != privilegeSetCustom {
 		return expandedBuiltInPrivileges
 	}
@@ -191,24 +191,24 @@ type server struct {
 	clientID     string
 	clientSecret string
 
-	users      map[int]*jamf.User
-	userList   []*jamf.User
+	users      map[int]*client.User
+	userList   []*client.User
 	nextUserID int
 
-	accounts      map[int]*jamf.UserAccount
-	accountList   []*jamf.UserAccount
+	accounts      map[int]*client.UserAccount
+	accountList   []*client.UserAccount
 	nextAccountID int
 
-	groups    map[int]*jamf.Group
-	groupList []*jamf.Group
+	groups    map[int]*client.Group
+	groupList []*client.Group
 
-	userGroups    map[int]*jamf.UserGroup
-	userGroupList []*jamf.UserGroup
+	userGroups    map[int]*client.UserGroup
+	userGroupList []*client.UserGroup
 
-	sites      []jamf.Site
+	sites      []client.Site
 	privileges []string
 
-	computers     []*jamf.ComputerInventory
+	computers     []*client.ComputerInventory
 	mobileDevices []*mockMobileDevice
 }
 
@@ -219,10 +219,10 @@ func newServer(username, password, token, clientID, clientSecret string) *server
 		token:        token,
 		clientID:     clientID,
 		clientSecret: clientSecret,
-		users:        make(map[int]*jamf.User),
-		accounts:     make(map[int]*jamf.UserAccount),
-		groups:       make(map[int]*jamf.Group),
-		userGroups:   make(map[int]*jamf.UserGroup),
+		users:        make(map[int]*client.User),
+		accounts:     make(map[int]*client.UserAccount),
+		groups:       make(map[int]*client.Group),
+		userGroups:   make(map[int]*client.UserGroup),
 	}
 	s.seedData()
 	s.seedBulkDirectory()
@@ -233,27 +233,27 @@ func newServer(username, password, token, clientID, clientSecret string) *server
 // ── Seed data ────────────────────────────────────────────────────────────────
 
 func (s *server) seedData() {
-	headquarters := jamf.BaseType{ID: 1, Name: siteNameHeadquarters}
-	remote := jamf.BaseType{ID: 2, Name: siteNameRemote}
+	headquarters := client.BaseType{ID: 1, Name: siteNameHeadquarters}
+	remote := client.BaseType{ID: 2, Name: siteNameRemote}
 
-	s.sites = []jamf.Site{
+	s.sites = []client.Site{
 		{BaseType: headquarters},
 		{BaseType: remote},
 	}
 
-	users := []*jamf.User{
+	users := []*client.User{
 		{
-			BaseType: jamf.BaseType{ID: 1, Name: "john.appleseed"},
+			BaseType: client.BaseType{ID: 1, Name: "john.appleseed"},
 			FullName: "John Appleseed", Email: "john.appleseed@example.com",
-			Sites: jamf.UserSites{headquarters},
+			Sites: client.UserSites{headquarters},
 		},
-		{BaseType: jamf.BaseType{ID: 2, Name: "jane.doe"}, FullName: "Jane Doe", Email: "jane.doe@example.com"},
-		{BaseType: jamf.BaseType{ID: 3, Name: "carol.smith"}, FullName: "Carol Smith", Email: "carol.smith@example.com"},
-		{BaseType: jamf.BaseType{ID: 4, Name: "dave.jones"}, FullName: "Dave Jones", Email: "dave.jones@example.com"},
+		{BaseType: client.BaseType{ID: 2, Name: "jane.doe"}, FullName: "Jane Doe", Email: "jane.doe@example.com"},
+		{BaseType: client.BaseType{ID: 3, Name: "carol.smith"}, FullName: "Carol Smith", Email: "carol.smith@example.com"},
+		{BaseType: client.BaseType{ID: 4, Name: "dave.jones"}, FullName: "Dave Jones", Email: "dave.jones@example.com"},
 		{
-			BaseType: jamf.BaseType{ID: 5, Name: "eve.miller"},
+			BaseType: client.BaseType{ID: 5, Name: "eve.miller"},
 			FullName: "Eve Miller", Email: "eve.miller@example.com",
-			Sites: jamf.UserSites{remote},
+			Sites: client.UserSites{remote},
 		},
 	}
 	for _, u := range users {
@@ -262,51 +262,51 @@ func (s *server) seedData() {
 	}
 	s.nextUserID = len(users)
 
-	admin1 := &jamf.UserAccount{
-		BaseType: jamf.BaseType{ID: 101, Name: "admin1"}, FullName: "Admin One", Email: "admin1@example.com",
+	admin1 := &client.UserAccount{
+		BaseType: client.BaseType{ID: 101, Name: "admin1"}, FullName: "Admin One", Email: "admin1@example.com",
 		Enabled: enabledValue, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetAdministrator, Site: headquarters,
 	}
-	admin2 := &jamf.UserAccount{
-		BaseType: jamf.BaseType{ID: 102, Name: "admin2"}, FullName: "Admin Two", Email: "admin2@example.com",
+	admin2 := &client.UserAccount{
+		BaseType: client.BaseType{ID: 102, Name: "admin2"}, FullName: "Admin Two", Email: "admin2@example.com",
 		Enabled: "Disabled", AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetAuditor, Site: headquarters,
 	}
-	admin3 := &jamf.UserAccount{
-		BaseType: jamf.BaseType{ID: 103, Name: "admin3"}, FullName: "Admin Three", Email: "admin3@example.com",
+	admin3 := &client.UserAccount{
+		BaseType: client.BaseType{ID: 103, Name: "admin3"}, FullName: "Admin Three", Email: "admin3@example.com",
 		Enabled: enabledValue, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetCustom, Site: remote,
-		Privileges: jamf.Privileges{JSSObjects: []string{privilegeReadAdvancedComputerSearches}},
+		Privileges: client.Privileges{JSSObjects: []string{privilegeReadAdvancedComputerSearches}},
 	}
 	// admin4 has Group Access: its rights come entirely from group-admins
 	// membership below, and PrivilegeSet is a stale leftover from before it
 	// was switched to Group Access (see handleUpdateAccountPrivileges).
-	admin4 := &jamf.UserAccount{
-		BaseType: jamf.BaseType{ID: 104, Name: "admin4"}, FullName: "Admin Four", Email: "admin4@example.com",
+	admin4 := &client.UserAccount{
+		BaseType: client.BaseType{ID: 104, Name: "admin4"}, FullName: "Admin Four", Email: "admin4@example.com",
 		Enabled: enabledValue, AccessLevel: accessLevelGroupAccess, PrivilegeSet: privilegeSetAdministrator, Site: headquarters,
 	}
-	accounts := []*jamf.UserAccount{admin1, admin2, admin3, admin4}
+	accounts := []*client.UserAccount{admin1, admin2, admin3, admin4}
 	for _, a := range accounts {
 		s.accounts[a.ID] = a
 		s.accountList = append(s.accountList, a)
 	}
 	s.nextAccountID = accounts[len(accounts)-1].ID
 
-	admin1Ref := jamf.BaseType{ID: admin1.ID, Name: admin1.Name}
-	admin2Ref := jamf.BaseType{ID: admin2.ID, Name: admin2.Name}
-	admin3Ref := jamf.BaseType{ID: admin3.ID, Name: admin3.Name}
-	admin4Ref := jamf.BaseType{ID: admin4.ID, Name: admin4.Name}
+	admin1Ref := client.BaseType{ID: admin1.ID, Name: admin1.Name}
+	admin2Ref := client.BaseType{ID: admin2.ID, Name: admin2.Name}
+	admin3Ref := client.BaseType{ID: admin3.ID, Name: admin3.Name}
+	admin4Ref := client.BaseType{ID: admin4.ID, Name: admin4.Name}
 
-	groups := []*jamf.Group{
+	groups := []*client.Group{
 		{
-			BaseType: jamf.BaseType{ID: 201, Name: "group-admins"}, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetAdministrator, Site: headquarters,
-			Members: []jamf.BaseType{admin1Ref, admin2Ref, admin4Ref},
+			BaseType: client.BaseType{ID: 201, Name: "group-admins"}, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetAdministrator, Site: headquarters,
+			Members: []client.BaseType{admin1Ref, admin2Ref, admin4Ref},
 		},
 		{
-			BaseType: jamf.BaseType{ID: 202, Name: "group-auditors"}, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetAuditor, Site: headquarters,
-			Members: []jamf.BaseType{admin2Ref, admin3Ref},
+			BaseType: client.BaseType{ID: 202, Name: "group-auditors"}, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetAuditor, Site: headquarters,
+			Members: []client.BaseType{admin2Ref, admin3Ref},
 		},
 		{
-			BaseType: jamf.BaseType{ID: 203, Name: "group-custom"}, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetCustom, Site: remote,
-			Privileges: jamf.Privileges{JSSObjects: []string{privilegeReadAdvancedComputerSearches}},
-			Members:    []jamf.BaseType{admin3Ref},
+			BaseType: client.BaseType{ID: 203, Name: "group-custom"}, AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetCustom, Site: remote,
+			Privileges: client.Privileges{JSSObjects: []string{privilegeReadAdvancedComputerSearches}},
+			Members:    []client.BaseType{admin3Ref},
 		},
 	}
 	for _, g := range groups {
@@ -314,17 +314,17 @@ func (s *server) seedData() {
 		s.groupList = append(s.groupList, g)
 	}
 
-	userGroups := []*jamf.UserGroup{
+	userGroups := []*client.UserGroup{
 		{
-			BaseType: jamf.BaseType{ID: 301, Name: "usergroup-eng"}, Site: jamf.Site{BaseType: headquarters},
-			Users: []jamf.User{*users[0], *users[1]},
+			BaseType: client.BaseType{ID: 301, Name: "usergroup-eng"}, Site: client.Site{BaseType: headquarters},
+			Users: []client.User{*users[0], *users[1]},
 		},
 		{
-			BaseType: jamf.BaseType{ID: 302, Name: "usergroup-sales"}, IsSmart: true, Site: jamf.Site{BaseType: remote},
-			Users: []jamf.User{*users[1], *users[3]},
+			BaseType: client.BaseType{ID: 302, Name: "usergroup-sales"}, IsSmart: true, Site: client.Site{BaseType: remote},
+			Users: []client.User{*users[1], *users[3]},
 		},
 		{
-			BaseType: jamf.BaseType{ID: 303, Name: "usergroup-empty"}, Site: jamf.Site{BaseType: headquarters},
+			BaseType: client.BaseType{ID: 303, Name: "usergroup-empty"}, Site: client.Site{BaseType: headquarters},
 		},
 	}
 	for _, ug := range userGroups {
@@ -347,17 +347,17 @@ func (s *server) seedData() {
 // adminGroupsContainingLocked returns the admin groups accountID belongs to,
 // as the {id,name} refs a Group Access account's GET reports under
 // <groups>. Assumes the caller already holds s.mu.
-func (s *server) adminGroupsContainingLocked(accountID int) []jamf.BaseType {
-	var groups []jamf.BaseType
+func (s *server) adminGroupsContainingLocked(accountID int) []client.BaseType {
+	var groups []client.BaseType
 	for _, g := range s.groupList {
 		if containsBaseTypeID(g.Members, accountID) {
-			groups = append(groups, jamf.BaseType{ID: g.ID, Name: g.Name})
+			groups = append(groups, client.BaseType{ID: g.ID, Name: g.Name})
 		}
 	}
 	return groups
 }
 
-func containsBaseTypeID(items []jamf.BaseType, id int) bool {
+func containsBaseTypeID(items []client.BaseType, id int) bool {
 	for _, item := range items {
 		if item.ID == id {
 			return true
@@ -380,7 +380,7 @@ func (s *server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	writeJSON(w, http.StatusOK, jamf.TokenResponse{
+	writeJSON(w, http.StatusOK, client.TokenResponse{
 		Token:   s.token,
 		Expires: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 	})
@@ -417,8 +417,8 @@ func (s *server) handleTokenDetails(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBearer(w, r) {
 		return
 	}
-	writeJSON(w, http.StatusOK, jamf.TokenDetails{
-		Account: jamf.Account{
+	writeJSON(w, http.StatusOK, client.TokenDetails{
+		Account: client.Account{
 			ID: "1", Username: s.username, RealName: "Test User", Email: "test-user@example.com",
 			AccessLevel: accessLevelFullAccess, PrivilegeSet: privilegeSetAdministrator, CurrentSiteID: "-1",
 		},
@@ -463,7 +463,7 @@ func (s *server) handleUserByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		s.mu.Lock()
 		u, ok := s.users[id]
-		var cp jamf.User
+		var cp client.User
 		if ok {
 			cp = *u
 		}
@@ -472,7 +472,7 @@ func (s *server) handleUserByID(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusNotFound, "user not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, jamf.UserResponse{User: cp})
+		writeJSON(w, http.StatusOK, client.UserResponse{User: cp})
 
 	case http.MethodPut:
 		// Site Grant/Revoke: AddUserSite/RemoveUserSite PUT the full desired
@@ -483,7 +483,7 @@ func (s *server) handleUserByID(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		// POST bodies must be XML, not JSON.
-		body, ok := decodeXMLBody[jamf.UserCreateBody](w, r)
+		body, ok := decodeXMLBody[client.UserCreateBody](w, r)
 		if !ok {
 			return
 		}
@@ -503,8 +503,8 @@ func (s *server) handleUserByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.nextUserID++
-		u := &jamf.User{
-			BaseType: jamf.BaseType{ID: s.nextUserID, Name: body.Name},
+		u := &client.User{
+			BaseType: client.BaseType{ID: s.nextUserID, Name: body.Name},
 			FullName: body.FullName,
 			Email:    body.Email,
 		}
@@ -527,7 +527,7 @@ func (s *server) handleUserByID(w http.ResponseWriter, r *http.Request) {
 // is deleted. Assumes the caller already holds s.mu.
 func (s *server) removeUserFromAllUserGroupsLocked(userID int) {
 	for _, ug := range s.userGroupList {
-		ug.Users = deleteByID(ug.Users, userID, func(u jamf.User) int { return u.ID })
+		ug.Users = deleteByID(ug.Users, userID, func(u client.User) int { return u.ID })
 	}
 }
 
@@ -536,7 +536,7 @@ type userSiteRef struct {
 	ID int `xml:"id"`
 }
 
-// userSitesPutBody is the write-side counterpart of jamf.UserSitesUpdateBody,
+// userSitesPutBody is the write-side counterpart of client.UserSitesUpdateBody,
 // with <sites> as a pointer so the handler can tell "omitted" (nil: the
 // field-level merge leaves the user's current site list untouched) apart
 // from "present" (even an empty element: replace it wholesale) — the same
@@ -552,7 +552,7 @@ type userSitesPutBody struct {
 // read-modify-write: PUT /JSSResource/users/id/{id} carrying only <sites>.
 // There is no distinct "already a member"/"not a member" error status here —
 // AddUserSite/RemoveUserSite absorb both cases client-side before ever
-// issuing this PUT (see pkg/jamf/client.go), so this handler simply replaces
+// issuing this PUT (see pkg/client/client.go), so this handler simply replaces
 // the user's Sites wholesale for a known user, delegating validation to
 // resolveUserSitesLocked.
 func (s *server) handleUpdateUserSites(w http.ResponseWriter, r *http.Request, id int) {
@@ -592,9 +592,9 @@ func (s *server) handleUpdateUserSites(w http.ResponseWriter, r *http.Request, i
 // as an explicitly empty <sites></sites>. Any other unrecognized or zero id
 // fails the whole write with ok=false, mirroring a live tenant's 409 with
 // nothing applied. Assumes the caller already holds s.mu.
-func (s *server) resolveUserSitesLocked(items []userSiteRef) (jamf.UserSites, bool) {
+func (s *server) resolveUserSitesLocked(items []userSiteRef) (client.UserSites, bool) {
 	seen := make(map[int]bool, len(items))
-	out := make(jamf.UserSites, 0, len(items))
+	out := make(client.UserSites, 0, len(items))
 	for _, item := range items {
 		if item.ID == noneSiteID {
 			continue
@@ -613,13 +613,13 @@ func (s *server) resolveUserSitesLocked(items []userSiteRef) (jamf.UserSites, bo
 }
 
 // findSiteByIDLocked assumes the caller already holds s.mu.
-func (s *server) findSiteByIDLocked(id int) (jamf.Site, bool) {
+func (s *server) findSiteByIDLocked(id int) (client.Site, bool) {
 	for _, site := range s.sites {
 		if site.ID == id {
 			return site, true
 		}
 	}
-	return jamf.Site{}, false
+	return client.Site{}, false
 }
 
 // Doc URL: https://developer.jamf.com/jamf-pro/reference/findusersbyname
@@ -640,11 +640,11 @@ func (s *server) handleUserByName(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "user not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, jamf.UserResponse{User: *u})
+	writeJSON(w, http.StatusOK, client.UserResponse{User: *u})
 }
 
 // findUserByNameLocked assumes the caller already holds s.mu.
-func (s *server) findUserByNameLocked(name string) (*jamf.User, bool) {
+func (s *server) findUserByNameLocked(name string) (*client.User, bool) {
 	for _, u := range s.userList {
 		if u.Name == name {
 			cp := *u
@@ -667,17 +667,17 @@ func (s *server) handleListAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	users := make([]jamf.User, 0, len(s.accountList))
+	users := make([]client.User, 0, len(s.accountList))
 	for _, a := range s.accountList {
-		users = append(users, jamf.User{BaseType: jamf.BaseType{ID: a.ID, Name: a.Name}})
+		users = append(users, client.User{BaseType: client.BaseType{ID: a.ID, Name: a.Name}})
 	}
-	groups := make([]jamf.Group, 0, len(s.groupList))
+	groups := make([]client.Group, 0, len(s.groupList))
 	for _, g := range s.groupList {
-		groups = append(groups, jamf.Group{BaseType: jamf.BaseType{ID: g.ID, Name: g.Name}})
+		groups = append(groups, client.Group{BaseType: client.BaseType{ID: g.ID, Name: g.Name}})
 	}
 	s.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, jamf.AccountsResponse{Accounts: jamf.BaseAccount{Users: users, Groups: groups}})
+	writeJSON(w, http.StatusOK, client.AccountsResponse{Accounts: client.BaseAccount{Users: users, Groups: groups}})
 }
 
 // handleAccountByID dispatches GET / PUT (privileges) / POST (create) on
@@ -700,8 +700,8 @@ func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		s.mu.Lock()
 		a, ok := s.accounts[id]
-		var cp jamf.UserAccount
-		var groups []jamf.BaseType
+		var cp client.UserAccount
+		var groups []client.BaseType
 		if ok {
 			cp = *a
 			if a.AccessLevel == accessLevelGroupAccess {
@@ -724,13 +724,13 @@ func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			}})
 			return
 		}
-		writeJSON(w, http.StatusOK, jamf.UserAccountResponse{UserAccount: cp})
+		writeJSON(w, http.StatusOK, client.UserAccountResponse{UserAccount: cp})
 
 	case http.MethodPut:
 		s.handleUpdateAccountPrivileges(w, r, id)
 
 	case http.MethodPost:
-		body, ok := decodeXMLBody[jamf.UserAccountCreateBody](w, r)
+		body, ok := decodeXMLBody[client.UserAccountCreateBody](w, r)
 		if !ok {
 			return
 		}
@@ -766,8 +766,8 @@ func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.nextAccountID++
-		a := &jamf.UserAccount{
-			BaseType:     jamf.BaseType{ID: s.nextAccountID, Name: body.Name},
+		a := &client.UserAccount{
+			BaseType:     client.BaseType{ID: s.nextAccountID, Name: body.Name},
 			FullName:     body.FullName,
 			Email:        body.Email,
 			Enabled:      body.Enabled,
@@ -797,14 +797,14 @@ func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 // — a Group Access account's rights come from its groups, never its own
 // (possibly stale) privilege_set/privileges.
 type groupAccessAccount struct {
-	jamf.BaseType
-	FullName     string          `json:"full_name"`
-	Email        string          `json:"email"`
-	Enabled      string          `json:"enabled"`
-	AccessLevel  string          `json:"access_level"`
-	PrivilegeSet string          `json:"privilege_set"`
-	Site         jamf.BaseType   `json:"site"`
-	Groups       []jamf.BaseType `json:"groups"`
+	client.BaseType
+	FullName     string            `json:"full_name"`
+	Email        string            `json:"email"`
+	Enabled      string            `json:"enabled"`
+	AccessLevel  string            `json:"access_level"`
+	PrivilegeSet string            `json:"privilege_set"`
+	Site         client.BaseType   `json:"site"`
+	Groups       []client.BaseType `json:"groups"`
 }
 
 type groupAccessAccountResponse struct {
@@ -819,21 +819,21 @@ type groupAccessAccountResponse struct {
 // the caller already holds s.mu.
 func (s *server) removeAccountFromAllGroupsLocked(accountID int) {
 	for _, g := range s.groupList {
-		g.Members = deleteByID(g.Members, accountID, func(m jamf.BaseType) int { return m.ID })
+		g.Members = deleteByID(g.Members, accountID, func(m client.BaseType) int { return m.ID })
 	}
 }
 
 // accountPrivilegesPutBody decodes PUT /JSSResource/accounts/userid/{id} —
-// the minimal body Role Grant/Revoke sends (pkg/jamf.privilegesUpdateBody).
+// the minimal body Role Grant/Revoke sends (pkg/client.privilegesUpdateBody).
 // Site is included here purely as a defensive 409 guard: the connector never
 // sends it for this endpoint, but the mock should reject it exactly like a
 // live tenant if it ever appears.
 type accountPrivilegesPutBody struct {
-	XMLName      xml.Name         `xml:"account"`
-	Name         string           `xml:"name"`
-	PrivilegeSet string           `xml:"privilege_set"`
-	Privileges   *jamf.Privileges `xml:"privileges"`
-	Site         *jamf.BaseType   `xml:"site"`
+	XMLName      xml.Name           `xml:"account"`
+	Name         string             `xml:"name"`
+	PrivilegeSet string             `xml:"privilege_set"`
+	Privileges   *client.Privileges `xml:"privileges"`
+	Site         *client.BaseType   `xml:"site"`
 }
 
 // handleUpdateAccountPrivileges implements Role Grant/Revoke for the
@@ -904,7 +904,7 @@ func (s *server) handleUpdateAccountPrivileges(w http.ResponseWriter, r *http.Re
 //     result, mirroring Jamf never letting it be removed.
 //   - privilege_set omitted and privileges omitted leaves privileges
 //     untouched, regardless of the current stored set.
-func applyPrivilegeSetUpdate(set *string, privileges *jamf.Privileges, newSet string, newPrivileges *jamf.Privileges) {
+func applyPrivilegeSetUpdate(set *string, privileges *client.Privileges, newSet string, newPrivileges *client.Privileges) {
 	settingCustomWithNoBlock := newSet == privilegeSetCustom && newPrivileges == nil
 
 	if newSet != "" {
@@ -915,7 +915,7 @@ func applyPrivilegeSetUpdate(set *string, privileges *jamf.Privileges, newSet st
 	case settingCustomWithNoBlock:
 		*privileges = copiedFullPrivilegeList
 	case newPrivileges != nil && *set == privilegeSetCustom:
-		*privileges = jamf.Privileges{
+		*privileges = client.Privileges{
 			JSSObjects:    filterKnownPrivileges(newPrivileges.JSSObjects),
 			JSSSettings:   filterKnownPrivileges(newPrivileges.JSSSettings),
 			JSSActions:    filterKnownPrivileges(newPrivileges.JSSActions),
@@ -964,11 +964,11 @@ func (s *server) handleAccountByName(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "account not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, jamf.UserAccountResponse{UserAccount: *a})
+	writeJSON(w, http.StatusOK, client.UserAccountResponse{UserAccount: *a})
 }
 
 // findAccountByNameLocked assumes the caller already holds s.mu.
-func (s *server) findAccountByNameLocked(name string) (*jamf.UserAccount, bool) {
+func (s *server) findAccountByNameLocked(name string) (*client.UserAccount, bool) {
 	for _, a := range s.accountList {
 		if a.Name == name {
 			cp := *a
@@ -993,7 +993,7 @@ func (s *server) handleGroupByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		s.mu.Lock()
 		g, ok := s.groups[id]
-		var cp jamf.Group
+		var cp client.Group
 		if ok {
 			cp = *g
 			cp.Privileges = privilegesForRead(g.PrivilegeSet, g.Privileges)
@@ -1003,7 +1003,7 @@ func (s *server) handleGroupByID(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusNotFound, "group not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, jamf.GroupResponse{Group: cp})
+		writeJSON(w, http.StatusOK, client.GroupResponse{Group: cp})
 
 	case http.MethodPut:
 		s.handleUpdateGroupMembers(w, r, id)
@@ -1022,14 +1022,14 @@ func (s *server) handleGroupByID(w http.ResponseWriter, r *http.Request) {
 // omitting <members> keeps the existing list, an explicit empty element
 // clears it; likewise for <privileges> (see applyPrivilegeSetUpdate).
 type groupMembersPutBody struct {
-	XMLName      xml.Name         `xml:"group"`
-	Name         string           `xml:"name"`
-	AccessLevel  string           `xml:"access_level"`
-	PrivilegeSet string           `xml:"privilege_set"`
-	Privileges   *jamf.Privileges `xml:"privileges"`
-	Site         *jamf.BaseType   `xml:"site"`
+	XMLName      xml.Name           `xml:"group"`
+	Name         string             `xml:"name"`
+	AccessLevel  string             `xml:"access_level"`
+	PrivilegeSet string             `xml:"privilege_set"`
+	Privileges   *client.Privileges `xml:"privileges"`
+	Site         *client.BaseType   `xml:"site"`
 	Members      *struct {
-		Users []jamf.BaseType `xml:"user"`
+		Users []client.BaseType `xml:"user"`
 	} `xml:"members"`
 }
 
@@ -1081,7 +1081,7 @@ func (s *server) handleUpdateGroupMembers(w http.ResponseWriter, r *http.Request
 
 	if body.Members != nil {
 		seen := make(map[int]bool, len(body.Members.Users))
-		members := make([]jamf.BaseType, 0, len(body.Members.Users))
+		members := make([]client.BaseType, 0, len(body.Members.Users))
 		for _, u := range body.Members.Users {
 			account, ok := s.accounts[u.ID]
 			if !ok {
@@ -1091,7 +1091,7 @@ func (s *server) handleUpdateGroupMembers(w http.ResponseWriter, r *http.Request
 				continue // duplicate — deduplicated, same as a live tenant
 			}
 			seen[account.ID] = true
-			members = append(members, jamf.BaseType{ID: account.ID, Name: account.Name})
+			members = append(members, client.BaseType{ID: account.ID, Name: account.Name})
 		}
 		g.Members = members
 	}
@@ -1112,12 +1112,12 @@ func (s *server) handleListUserGroups(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	minimal := make([]jamf.UserGroup, 0, len(s.userGroupList))
+	minimal := make([]client.UserGroup, 0, len(s.userGroupList))
 	for _, g := range s.userGroupList {
-		minimal = append(minimal, jamf.UserGroup{BaseType: jamf.BaseType{ID: g.ID, Name: g.Name}})
+		minimal = append(minimal, client.UserGroup{BaseType: client.BaseType{ID: g.ID, Name: g.Name}})
 	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, jamf.UserGroupsResponse{UserGroups: minimal})
+	writeJSON(w, http.StatusOK, client.UserGroupsResponse{UserGroups: minimal})
 }
 
 // Doc URL: https://developer.jamf.com/jamf-pro/reference/findusergroupsbyid
@@ -1135,7 +1135,7 @@ func (s *server) handleUserGroupByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		s.mu.Lock()
 		g, ok := s.userGroups[id]
-		var cp jamf.UserGroup
+		var cp client.UserGroup
 		if ok {
 			cp = *g
 		}
@@ -1144,7 +1144,7 @@ func (s *server) handleUserGroupByID(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusNotFound, "user group not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, jamf.UserGroupResponse{UserGroup: cp})
+		writeJSON(w, http.StatusOK, client.UserGroupResponse{UserGroup: cp})
 
 	case http.MethodPut:
 		s.handleUpdateUserGroupMembers(w, r, id)
@@ -1163,7 +1163,7 @@ func (s *server) handleUserGroupByID(w http.ResponseWriter, r *http.Request) {
 // mutation happens, so a later invalid id can't leave an earlier valid one
 // partially applied.
 func (s *server) handleUpdateUserGroupMembers(w http.ResponseWriter, r *http.Request, id int) {
-	body, ok := decodeXMLBody[jamf.UserGroupMemberMutation](w, r)
+	body, ok := decodeXMLBody[client.UserGroupMemberMutation](w, r)
 	if !ok {
 		return
 	}
@@ -1204,7 +1204,7 @@ func (s *server) handleUpdateUserGroupMembers(w http.ResponseWriter, r *http.Req
 			}
 		}
 		for _, u := range body.Deletions.Users {
-			g.Users = deleteByID(g.Users, u.ID, func(m jamf.User) int { return m.ID })
+			g.Users = deleteByID(g.Users, u.ID, func(m client.User) int { return m.ID })
 		}
 		w.WriteHeader(http.StatusCreated)
 	default:
@@ -1212,7 +1212,7 @@ func (s *server) handleUpdateUserGroupMembers(w http.ResponseWriter, r *http.Req
 	}
 }
 
-func userGroupHasMember(g *jamf.UserGroup, userID int) bool {
+func userGroupHasMember(g *client.UserGroup, userID int) bool {
 	for _, u := range g.Users {
 		if u.ID == userID {
 			return true
@@ -1233,9 +1233,9 @@ func (s *server) handleListSites(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	sites := append([]jamf.Site{}, s.sites...)
+	sites := append([]client.Site{}, s.sites...)
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, jamf.SitesResponse{Sites: sites})
+	writeJSON(w, http.StatusOK, client.SitesResponse{Sites: sites})
 }
 
 // Doc URL: https://developer.jamf.com/jamf-pro/reference/get_v1-api-role-privileges
@@ -1250,7 +1250,7 @@ func (s *server) handleListPrivileges(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	privileges := append([]string{}, s.privileges...)
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, jamf.PrivilegesResponse{Privileges: privileges})
+	writeJSON(w, http.StatusOK, client.PrivilegesResponse{Privileges: privileges})
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

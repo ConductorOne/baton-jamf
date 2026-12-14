@@ -1,4 +1,4 @@
-package jamf
+package client
 
 // This file models the subset of the Jamf Pro API device-inventory payloads the
 // connector consumes. Only fields that map onto the baton-sdk ManagedDeviceTrait
