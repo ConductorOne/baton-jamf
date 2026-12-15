@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 )
 
 const (
@@ -110,18 +110,18 @@ type siteObject struct {
 // seedBulkDirectory adds users past the users page size, a user group with more
 // members than one grants page, and a site with more users than one site objects page.
 func (s *server) seedBulkDirectory() {
-	largeSite := jamf.BaseType{ID: siteIDLarge, Name: siteNameLarge}
-	s.sites = append(s.sites, jamf.Site{BaseType: largeSite})
+	largeSite := client.BaseType{ID: siteIDLarge, Name: siteNameLarge}
+	s.sites = append(s.sites, client.Site{BaseType: largeSite})
 
-	bulkUsers := make([]*jamf.User, 0, bulkUserCount)
+	bulkUsers := make([]*client.User, 0, bulkUserCount)
 	for i := 1; i <= bulkUserCount; i++ {
-		user := &jamf.User{
-			BaseType: jamf.BaseType{ID: bulkUserIDBase + i, Name: fmt.Sprintf("bulk.user%04d", i)},
+		user := &client.User{
+			BaseType: client.BaseType{ID: bulkUserIDBase + i, Name: fmt.Sprintf("bulk.user%04d", i)},
 			FullName: fmt.Sprintf("Bulk User %04d", i),
 			Email:    fmt.Sprintf("bulk.user%04d@example.com", i),
 		}
 		if i <= bulkSiteUserCount {
-			user.Sites = jamf.UserSites{largeSite}
+			user.Sites = client.UserSites{largeSite}
 		}
 		bulkUsers = append(bulkUsers, user)
 		s.users[user.ID] = user
@@ -129,13 +129,13 @@ func (s *server) seedBulkDirectory() {
 	}
 	s.nextUserID = bulkUserIDBase + bulkUserCount
 
-	members := make([]jamf.User, 0, bulkGroupMemberCount)
+	members := make([]client.User, 0, bulkGroupMemberCount)
 	for _, user := range bulkUsers[:bulkGroupMemberCount] {
 		members = append(members, *user)
 	}
-	bulkGroup := &jamf.UserGroup{
-		BaseType: jamf.BaseType{ID: userGroupIDBulk, Name: userGroupNameBulk},
-		Site:     jamf.Site{BaseType: largeSite},
+	bulkGroup := &client.UserGroup{
+		BaseType: client.BaseType{ID: userGroupIDBulk, Name: userGroupNameBulk},
+		Site:     client.Site{BaseType: largeSite},
 		Users:    members,
 	}
 	s.userGroups[bulkGroup.ID] = bulkGroup
@@ -171,8 +171,8 @@ func (s *server) handleProListUsers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	users := slices.DeleteFunc(slices.Clone(s.userList), func(user *jamf.User) bool { return !matches(user) })
-	slices.SortFunc(users, func(left, right *jamf.User) int { return cmp.Compare(left.ID, right.ID) })
+	users := slices.DeleteFunc(slices.Clone(s.userList), func(user *client.User) bool { return !matches(user) })
+	slices.SortFunc(users, func(left, right *client.User) int { return cmp.Compare(left.ID, right.ID) })
 	pageUsers := pageOf(users, page, pageSize)
 	results := make([]proUser, 0, len(pageUsers))
 	for _, user := range pageUsers {
@@ -227,11 +227,11 @@ func (s *server) handleProListAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	accounts := slices.DeleteFunc(slices.Clone(s.accountList), func(account *jamf.UserAccount) bool { return !matches(account) })
+	accounts := slices.DeleteFunc(slices.Clone(s.accountList), func(account *client.UserAccount) bool { return !matches(account) })
 	if sortValue == "id:asc" {
-		slices.SortFunc(accounts, func(left, right *jamf.UserAccount) int { return cmp.Compare(left.ID, right.ID) })
+		slices.SortFunc(accounts, func(left, right *client.UserAccount) int { return cmp.Compare(left.ID, right.ID) })
 	} else {
-		slices.SortFunc(accounts, func(left, right *jamf.UserAccount) int {
+		slices.SortFunc(accounts, func(left, right *client.UserAccount) int {
 			return cmp.Or(strings.Compare(left.Name, right.Name), cmp.Compare(left.ID, right.ID))
 		})
 	}
@@ -361,7 +361,7 @@ func (s *server) handleProDeleteAccount(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	delete(s.accounts, id)
-	s.accountList = deleteByID(s.accountList, id, func(account *jamf.UserAccount) int { return account.ID })
+	s.accountList = deleteByID(s.accountList, id, func(account *client.UserAccount) int { return account.ID })
 	s.removeAccountFromAllGroupsLocked(id)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -386,7 +386,7 @@ func (s *server) handleProDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(s.users, id)
-	s.userList = deleteByID(s.userList, id, func(user *jamf.User) int { return user.ID })
+	s.userList = deleteByID(s.userList, id, func(user *client.User) int { return user.ID })
 	s.removeUserFromAllUserGroupsLocked(id)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -432,9 +432,9 @@ type userFilterTerm struct {
 
 // parseUserFilter reads username=="<value>" / email=="<value>" terms joined by ",".
 // The predicate matches a user equal to any term, ignoring case; no filter matches every user.
-func parseUserFilter(filter string) (func(*jamf.User) bool, error) {
+func parseUserFilter(filter string) (func(*client.User) bool, error) {
 	if filter == "" {
-		return func(*jamf.User) bool { return true }, nil
+		return func(*client.User) bool { return true }, nil
 	}
 
 	var terms []userFilterTerm
@@ -447,7 +447,7 @@ func parseUserFilter(filter string) (func(*jamf.User) bool, error) {
 		rest = rest[len(match[0]):]
 	}
 
-	return func(user *jamf.User) bool {
+	return func(user *client.User) bool {
 		return slices.ContainsFunc(terms, func(term userFilterTerm) bool {
 			if term.field == "username" {
 				return strings.EqualFold(user.Name, term.value)
@@ -476,9 +476,9 @@ var (
 
 // parseAccountsFilter reads siteId==<int>.
 // The predicate matches the accounts that satisfy it; no filter matches every account.
-func parseAccountsFilter(filter string) (func(*jamf.UserAccount) bool, error) {
+func parseAccountsFilter(filter string) (func(*client.UserAccount) bool, error) {
 	if filter == "" {
-		return func(*jamf.UserAccount) bool { return true }, nil
+		return func(*client.UserAccount) bool { return true }, nil
 	}
 
 	match := accountsFilterPattern.FindStringSubmatch(filter)
@@ -489,17 +489,17 @@ func parseAccountsFilter(filter string) (func(*jamf.UserAccount) bool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid siteId %q: %w", match[1], err)
 	}
-	return func(account *jamf.UserAccount) bool { return proAccountSiteID(account) == siteID }, nil
+	return func(account *client.UserAccount) bool { return proAccountSiteID(account) == siteID }, nil
 }
 
-func proAccountSiteID(account *jamf.UserAccount) int {
+func proAccountSiteID(account *client.UserAccount) int {
 	if account.Site.ID == 0 {
 		return proNoSiteID
 	}
 	return account.Site.ID
 }
 
-func proAccountPrivilegeLevel(account *jamf.UserAccount) string {
+func proAccountPrivilegeLevel(account *client.UserAccount) string {
 	return cmp.Or(proPrivilegeLevels[account.PrivilegeSet], proPrivilegeLevelDefault)
 }
 

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
@@ -17,9 +17,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type userAccountResourceType struct {
+type userAccountBuilder struct {
 	resourceType *v2.ResourceType
-	client       *jamf.Client
+	client       *client.Client
 }
 
 // Valid values Jamf accepts for an admin account's privilege_set.
@@ -47,12 +47,12 @@ const (
 // knownAccessLevels leaves out Site Access: without a site, which the schema does not collect, Jamf stores Full Access.
 var knownAccessLevels = []string{accessLevelFullAccess, accessLevelGroupAccess}
 
-func (o *userAccountResourceType) ResourceType(_ context.Context) *v2.ResourceType {
-	return o.resourceType
+func (ua *userAccountBuilder) ResourceType(_ context.Context) *v2.ResourceType {
+	return ua.resourceType
 }
 
 // userAccountResource creates a new connector resource for a Jamf user account.
-func userAccountResource(account *jamf.UserAccount, parentResourceID *v2.ResourceId) (*v2.Resource, error) {
+func userAccountResource(account *client.UserAccount, parentResourceID *v2.ResourceId) (*v2.Resource, error) {
 	// first_name and last_name keep the username split they shipped with; the real name is full_name.
 	firstName, lastName := rs.SplitFullName(account.Name)
 	profile := map[string]interface{}{
@@ -81,7 +81,7 @@ func userAccountResource(account *jamf.UserAccount, parentResourceID *v2.Resourc
 
 	ret, err := rs.NewUserResource(
 		displayName,
-		resourceTypeUserAccount,
+		userAccountResourceType,
 		account.ID,
 		userTraitOptions,
 		rs.WithParentResourceID(parentResourceID),
@@ -95,17 +95,17 @@ func userAccountResource(account *jamf.UserAccount, parentResourceID *v2.Resourc
 	return ret, nil
 }
 
-func (o *userAccountResourceType) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
-	accounts, nextToken, annos, err := o.client.GetProAccounts(ctx, "", attrs.PageToken.Token, jamf.AccountsPageSize)
+func (ua *userAccountBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
+	accounts, nextToken, annos, err := ua.client.GetProAccounts(ctx, "", attrs.PageToken.Token, client.AccountsPageSize)
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: list accounts: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: list accounts: %w", err)
 	}
 
 	var rv []*v2.Resource
 	for _, account := range accounts {
 		resource, err := userAccountResource(account.UserAccount(), parentId)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("baton-jamf: build user account resource: %w", err)
 		}
 		rv = append(rv, resource)
 	}
@@ -113,11 +113,11 @@ func (o *userAccountResourceType) List(ctx context.Context, parentId *v2.Resourc
 	return rv, &rs.SyncOpResults{NextPageToken: nextToken, Annotations: annos}, nil
 }
 
-func (o *userAccountResourceType) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (ua *userAccountBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
-func (o *userAccountResourceType) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+func (ua *userAccountBuilder) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
@@ -162,22 +162,22 @@ func userAccountCreationSchema() *v2.ConnectorAccountCreationSchema {
 	}}
 }
 
-// provisionableUserAccountType adds account-creation capability on top of
-// userAccountResourceType. It is only constructed — and therefore only
+// provisionableUserAccountBuilder adds account-creation capability on top of
+// userAccountBuilder. It is only constructed — and therefore only
 // satisfies the SDK's AccountManagerLimited interface — when the connector is
 // configured with create-account-resource-type=userAccount (see
-// Jamf.userAccountSyncer). See provisionableUserType for why this matters:
+// Connector.userAccountSyncer). See provisionableUserBuilder for why this matters:
 // registering CreateAccount unconditionally on both resource types would make
 // the SDK see two account managers and default ambiguous CreateAccount calls
 // to "user" regardless of config.
-type provisionableUserAccountType struct {
-	*userAccountResourceType
+type provisionableUserAccountBuilder struct {
+	*userAccountBuilder
 }
 
 // CreateAccountCapabilityDetails is required alongside CreateAccount and
 // Delete for the SDK to detect AccountManagerV2. Jamf console admin accounts
 // require a password, so CreateAccount generates one and the SDK encrypts it for C1.
-func (o *provisionableUserAccountType) CreateAccountCapabilityDetails(_ context.Context) (*v2.CredentialDetailsAccountProvisioning, annotations.Annotations, error) {
+func (p *provisionableUserAccountBuilder) CreateAccountCapabilityDetails(_ context.Context) (*v2.CredentialDetailsAccountProvisioning, annotations.Annotations, error) {
 	return &v2.CredentialDetailsAccountProvisioning{
 		SupportedCredentialOptions: []v2.CapabilityDetailCredentialOption{
 			v2.CapabilityDetailCredentialOption_CAPABILITY_DETAIL_CREDENTIAL_OPTION_RANDOM_PASSWORD,
@@ -187,12 +187,12 @@ func (o *provisionableUserAccountType) CreateAccountCapabilityDetails(_ context.
 }
 
 // CreateAccount creates a new Jamf Pro console admin account.
-func (o *provisionableUserAccountType) CreateAccount(
+func (p *provisionableUserAccountBuilder) CreateAccount(
 	ctx context.Context,
 	accountInfo *v2.AccountInfo,
 	credentialOptions *v2.LocalCredentialOptions,
 ) (connectorbuilder.CreateAccountResponse, []*v2.PlaintextData, annotations.Annotations, error) {
-	ctx = jamf.WithFreshReads(ctx)
+	ctx = client.WithFreshReads(ctx)
 
 	name, err := requireLogin(accountInfo)
 	if err != nil {
@@ -206,15 +206,15 @@ func (o *provisionableUserAccountType) CreateAccount(
 	// C1 sends no profile for a Default Behavior policy and only nil-checks required fields; the CLI can omit it.
 	accessLevel, _ := profileMap[profileFieldAccessLevel].(string)
 	if !slices.Contains(knownAccessLevels, accessLevel) {
-		return nil, nil, nil, status.Errorf(codes.InvalidArgument, "jamf-connector: access_level must be one of %v, got %q", knownAccessLevels, accessLevel)
+		return nil, nil, nil, status.Errorf(codes.InvalidArgument, "baton-jamf: access_level must be one of %v, got %q", knownAccessLevels, accessLevel)
 	}
 
 	password, err := crypto.GeneratePassword(ctx, credentialOptions)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("jamf-connector: failed to generate random password: %w", err)
+		return nil, nil, nil, fmt.Errorf("baton-jamf: failed to generate random password: %w", err)
 	}
 
-	writeAnnos, createErr := o.client.CreateUserAccount(ctx, jamf.UserAccountCreateBody{
+	writeAnnos, createErr := p.client.CreateUserAccount(ctx, client.UserAccountCreateBody{
 		Name:        name,
 		Password:    password,
 		FullName:    fullName,
@@ -222,25 +222,25 @@ func (o *provisionableUserAccountType) CreateAccount(
 		Enabled:     enabledValue,
 		AccessLevel: accessLevel,
 	})
-	alreadyExists := createErr != nil && jamf.IsAlreadyExistsError(createErr)
+	alreadyExists := createErr != nil && client.IsAlreadyExistsError(createErr)
 	if createErr != nil && !alreadyExists {
-		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: %w", name, createErr)
+		return nil, nil, nil, fmt.Errorf("baton-jamf: create account %s: %w", name, createErr)
 	}
 
 	// Fetch the account, whether just created or already existing.
-	fetched, annos, err := o.client.GetUserAccountByName(ctx, name)
+	fetched, annos, err := p.client.GetUserAccountByName(ctx, name)
 	if err != nil {
-		if alreadyExists && jamf.IsNotFoundError(err) {
+		if alreadyExists && client.IsNotFoundError(err) {
 			// Jamf also answers 409 for creates it rejects, not only for a taken name.
 			return nil, nil, nil, uhttp.WrapErrors(codes.FailedPrecondition,
-				fmt.Sprintf("jamf-connector: create account %s: Jamf rejected it with 409 Conflict and no account with that name exists", name), createErr)
+				fmt.Sprintf("baton-jamf: create account %s: Jamf rejected it with 409 Conflict and no account with that name exists", name), createErr)
 		}
-		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: fetch failed: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("baton-jamf: create account %s: fetch failed: %w", name, err)
 	}
 
 	resource, err := userAccountResource(fetched, nil)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, fmt.Errorf("baton-jamf: create account %s: build user account resource: %w", name, err)
 	}
 
 	if alreadyExists {
@@ -259,36 +259,36 @@ func (o *provisionableUserAccountType) CreateAccount(
 // Delete removes a Jamf console admin account. Not gated by
 // create-account-resource-type — deprovisioning works for both account types
 // regardless of which one is configured for creation.
-func (o *userAccountResourceType) Delete(ctx context.Context, resourceID *v2.ResourceId, _ *v2.ResourceId) (annotations.Annotations, error) {
-	ctx = jamf.WithFreshReads(ctx)
+func (ua *userAccountBuilder) Delete(ctx context.Context, resourceID *v2.ResourceId, _ *v2.ResourceId) (annotations.Annotations, error) {
+	ctx = client.WithFreshReads(ctx)
 
-	id, err := parseResourceID(resourceID.Resource, "jamf-connector: delete userAccount: invalid resource id")
+	id, err := parseResourceID(resourceID.Resource, "baton-jamf: delete userAccount: invalid resource id")
 	if err != nil {
 		return nil, err
 	}
 
-	tokenDetails, annos, err := o.client.GetTokenDetails(ctx)
+	tokenDetails, annos, err := ua.client.GetTokenDetails(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("jamf-connector: delete userAccount %d: read token details: %w", id, err)
+		return nil, fmt.Errorf("baton-jamf: delete userAccount %d: read token details: %w", id, err)
 	}
 	if tokenDetails.Account.ID == strconv.Itoa(id) {
 		return nil, status.Errorf(codes.FailedPrecondition,
-			"jamf-connector: refusing to delete userAccount %d: it is the account the connector authenticates with", id)
+			"baton-jamf: refusing to delete userAccount %d: it is the account the connector authenticates with", id)
 	}
 
-	writeAnnos, err := o.client.DeleteUserAccount(ctx, id)
+	writeAnnos, err := ua.client.DeleteUserAccount(ctx, id)
 	if err != nil {
-		if jamf.IsNotFoundError(err) {
+		if client.IsNotFoundError(err) {
 			return annos, nil
 		}
-		return nil, fmt.Errorf("jamf-connector: delete userAccount %d: %w", id, err)
+		return nil, fmt.Errorf("baton-jamf: delete userAccount %d: %w", id, err)
 	}
 	return writeAnnos, nil
 }
 
-func userAccountBuilder(client *jamf.Client) *userAccountResourceType {
-	return &userAccountResourceType{
-		resourceType: resourceTypeUserAccount,
-		client:       client,
+func newUserAccountBuilder(jamfClient *client.Client) *userAccountBuilder {
+	return &userAccountBuilder{
+		resourceType: userAccountResourceType,
+		client:       jamfClient,
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -17,14 +17,14 @@ func TestDelete_NotFoundIsAlreadyDeletedOnlyWithTheVendorCode(t *testing.T) {
 		name       string
 		deletePath string
 		vendorCode string
-		delete     func(client *jamf.Client) error
+		delete     func(jamfClient *client.Client) error
 	}{
 		{
 			name:       "userAccount",
 			deletePath: "/api/v1/accounts/42",
 			vendorCode: "INVALID_ID",
-			delete: func(client *jamf.Client) error {
-				_, err := userAccountBuilder(client).Delete(context.Background(), &v2.ResourceId{ResourceType: resourceTypeUserAccount.Id, Resource: "42"}, nil)
+			delete: func(jamfClient *client.Client) error {
+				_, err := newUserAccountBuilder(jamfClient).Delete(context.Background(), &v2.ResourceId{ResourceType: userAccountResourceType.Id, Resource: "42"}, nil)
 				return err
 			},
 		},
@@ -32,8 +32,8 @@ func TestDelete_NotFoundIsAlreadyDeletedOnlyWithTheVendorCode(t *testing.T) {
 			name:       "user",
 			deletePath: "/api/v1/users/42",
 			vendorCode: "NOT_FOUND",
-			delete: func(client *jamf.Client) error {
-				_, err := userBuilder(client, false).Delete(context.Background(), &v2.ResourceId{ResourceType: resourceTypeUser.Id, Resource: "42"}, nil)
+			delete: func(jamfClient *client.Client) error {
+				_, err := newUserBuilder(jamfClient, false).Delete(context.Background(), &v2.ResourceId{ResourceType: userResourceType.Id, Resource: "42"}, nil)
 				return err
 			},
 		},
@@ -63,7 +63,7 @@ func TestDelete_NotFoundIsAlreadyDeletedOnlyWithTheVendorCode(t *testing.T) {
 		}
 		for _, testCase := range testCases {
 			t.Run(deleteType.name+"/"+testCase.name, func(t *testing.T) {
-				client := newTestJamfClient(t, func(writer http.ResponseWriter, request *http.Request) {
+				jamfClient := newTestJamfClient(t, func(writer http.ResponseWriter, request *http.Request) {
 					writer.Header().Set("Content-Type", "application/json")
 					switch {
 					case request.Method == http.MethodGet && request.URL.Path == "/api/v1/auth":
@@ -76,7 +76,7 @@ func TestDelete_NotFoundIsAlreadyDeletedOnlyWithTheVendorCode(t *testing.T) {
 					}
 				})
 
-				err := deleteType.delete(client)
+				err := deleteType.delete(jamfClient)
 
 				if status.Code(err) != testCase.wantCode {
 					t.Fatalf("expected %v, got %v", testCase.wantCode, err)

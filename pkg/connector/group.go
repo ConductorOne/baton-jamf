@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	ent "github.com/conductorone/baton-sdk/pkg/types/entitlement"
@@ -19,19 +19,19 @@ import (
 
 const memberEntitlement = "member"
 
-type groupResourceType struct {
+type groupBuilder struct {
 	resourceType *v2.ResourceType
-	client       *jamf.Client
+	client       *client.Client
 	syncRoles    bool
 	syncSites    bool
 }
 
-func (g *groupResourceType) ResourceType(_ context.Context) *v2.ResourceType {
+func (g *groupBuilder) ResourceType(_ context.Context) *v2.ResourceType {
 	return g.resourceType
 }
 
 // groupResource creates a new connector resource for a Jamf group.
-func groupResource(group *jamf.Group, parentResourceID *v2.ResourceId) (*v2.Resource, error) {
+func groupResource(group *client.Group, parentResourceID *v2.ResourceId) (*v2.Resource, error) {
 	profile := map[string]interface{}{
 		"group_id":   group.ID,
 		"group_name": group.Name,
@@ -39,7 +39,7 @@ func groupResource(group *jamf.Group, parentResourceID *v2.ResourceId) (*v2.Reso
 
 	ret, err := rs.NewGroupResource(
 		group.Name,
-		resourceTypeGroup,
+		groupResourceType,
 		group.ID,
 		nil,
 		rs.WithParentResourceID(parentResourceID),
@@ -52,17 +52,17 @@ func groupResource(group *jamf.Group, parentResourceID *v2.ResourceId) (*v2.Reso
 	return ret, nil
 }
 
-func (g *groupResourceType) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
+func (g *groupBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
 	accounts, annos, err := g.client.GetBaseAccounts(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: failed to list accounts: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: failed to list accounts: %w", err)
 	}
 
 	var rv []*v2.Resource
 	for _, group := range accounts.Groups {
 		resource, err := groupResource(&group, parentId)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("baton-jamf: build group resource: %w", err)
 		}
 		rv = append(rv, resource)
 	}
@@ -70,37 +70,37 @@ func (g *groupResourceType) List(ctx context.Context, parentId *v2.ResourceId, a
 }
 
 // Entitlements is unused: StaticEntitlements declares the member entitlement.
-func (g *groupResourceType) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (g *groupBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
-func (g *groupResourceType) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (g *groupBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return []*v2.Entitlement{
 		ent.NewAssignmentEntitlement(nil, memberEntitlement,
 			ent.WithDisplayName("Member"),
 			ent.WithDescription("Member of the Jamf account group"),
-			ent.WithGrantableTo(resourceTypeUserAccount),
+			ent.WithGrantableTo(userAccountResourceType),
 		),
 	}, nil, nil
 }
 
 // Grants emits the group's members, the roles it holds and its site, paged by grant ID.
-func (g *groupResourceType) Grants(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+func (g *groupBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	groupId, err := strconv.Atoi(resource.Id.Resource)
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: invalid group id %q: %w", resource.Id.Resource, err)
+		return nil, nil, fmt.Errorf("baton-jamf: invalid group id %q: %w", resource.Id.Resource, err)
 	}
 
 	page, nextCursor, annos, err := g.grantsPage(ctx, attrs.Session, resource, groupId, attrs.PageToken.Token)
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: list group %d grants: %w", groupId, err)
+		return nil, nil, fmt.Errorf("baton-jamf: list group %d grants: %w", groupId, err)
 	}
 	return page, &rs.SyncOpResults{NextPageToken: nextCursor, Annotations: annos}, nil
 }
 
 // grantsPage returns the group's grants page after cursor, a grant id. Classic returns the whole group at once,
 // so a read from Jamf stores the group when it has later pages; a group missing from the store is read again.
-func (g *groupResourceType) grantsPage(ctx context.Context, store sessions.SessionStore, resource *v2.Resource, groupId int, cursor string) ([]*v2.Grant, string, annotations.Annotations, error) {
+func (g *groupBuilder) grantsPage(ctx context.Context, store sessions.SessionStore, resource *v2.Resource, groupId int, cursor string) ([]*v2.Grant, string, annotations.Annotations, error) {
 	if cursor != "" {
 		stored, found, err := cachedGroupDetails(ctx, store, groupId)
 		if err != nil {
@@ -133,16 +133,16 @@ func (g *groupResourceType) grantsPage(ctx context.Context, store sessions.Sessi
 
 // groupGrants returns the page after cursor of one group's grants: its members, then the roles and the site it holds.
 // The annotations are the privilege catalog read's, when it read the catalog.
-func (g *groupResourceType) groupGrants(
+func (g *groupBuilder) groupGrants(
 	ctx context.Context,
 	store sessions.SessionStore,
 	resource *v2.Resource,
-	group *jamf.Group,
+	group *client.Group,
 	cursor string,
 ) ([]*v2.Grant, string, annotations.Annotations, error) {
 	grants := make([]*v2.Grant, 0, len(group.Members))
 	for _, member := range group.Members {
-		account := &v2.ResourceId{ResourceType: resourceTypeUserAccount.Id, Resource: strconv.Itoa(member.ID)}
+		account := &v2.ResourceId{ResourceType: userAccountResourceType.Id, Resource: strconv.Itoa(member.ID)}
 		grants = append(grants, grant.NewGrant(resource, memberEntitlement, account))
 	}
 
@@ -158,7 +158,7 @@ func (g *groupResourceType) groupGrants(
 
 	// Jamf reports a site id of -1 for none.
 	if g.syncSites && group.Site.ID > 0 {
-		siteID := &v2.ResourceId{ResourceType: resourceTypeSite.Id, Resource: strconv.Itoa(group.Site.ID)}
+		siteID := &v2.ResourceId{ResourceType: siteResourceType.Id, Resource: strconv.Itoa(group.Site.ID)}
 		grants = append(grants, grant.NewGrant(&v2.Resource{Id: siteID}, memberEntitlement, resource.Id))
 	}
 	page, nextCursor, err := pageGrants(grants, cursor)
@@ -170,23 +170,23 @@ func (g *groupResourceType) groupGrants(
 
 // Grant adds principal (a Jamf admin account) to the static admin account
 // group backing entitlement's resource. The write replaces the whole member list.
-func (g *groupResourceType) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
-	ctx = jamf.WithFreshReads(ctx)
+func (g *groupBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
+	ctx = client.WithFreshReads(ctx)
 
-	groupID, userID, err := membershipIDs("grant group member", resourceTypeUserAccount, entitlement.Resource.Id, principal.Id)
+	groupID, userID, err := membershipIDs("grant group member", userAccountResourceType, entitlement.Resource.Id, principal.Id)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	current, annos, err := g.readGroupMembers(ctx, groupID)
 	if err != nil {
-		if jamf.IsNotFoundError(err) {
-			return nil, nil, status.Errorf(codes.NotFound, "jamf-connector: grant group member: group %d not found", groupID)
+		if client.IsNotFoundError(err) {
+			return nil, nil, status.Errorf(codes.NotFound, "baton-jamf: grant group member: group %d not found", groupID)
 		}
-		return nil, nil, fmt.Errorf("jamf-connector: grant group member: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: grant group member: %w", err)
 	}
 
-	if slices.ContainsFunc(current.Members, func(m jamf.BaseType) bool { return m.ID == userID }) {
+	if slices.ContainsFunc(current.Members, func(m client.BaseType) bool { return m.ID == userID }) {
 		annos.Update(&v2.GrantAlreadyExists{})
 		return []*v2.Grant{grant.NewGrant(entitlement.Resource, memberEntitlement, principal.Id)}, annos, nil
 	}
@@ -198,20 +198,20 @@ func (g *groupResourceType) Grant(ctx context.Context, principal *v2.Resource, e
 	// The write below supplies the annotations.
 	account, _, err := g.client.GetUserAccountDetails(ctx, userID)
 	if err != nil {
-		if jamf.IsNotFoundError(err) {
-			return nil, nil, status.Errorf(codes.NotFound, "jamf-connector: grant group member: account %d not found", userID)
+		if client.IsNotFoundError(err) {
+			return nil, nil, status.Errorf(codes.NotFound, "baton-jamf: grant group member: account %d not found", userID)
 		}
-		return nil, nil, fmt.Errorf("jamf-connector: grant group member: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: grant group member: %w", err)
 	}
 	if account.AccessLevel != accessLevelGroupAccess {
 		return nil, nil, status.Errorf(codes.FailedPrecondition,
-			"jamf-connector: account %q has Full or Site access, so belonging to a group grants it nothing; change its access to Group Access in Jamf first.", account.Name)
+			"baton-jamf: account %q has Full or Site access, so belonging to a group grants it nothing; change its access to Group Access in Jamf first.", account.Name)
 	}
 
-	newMembers := append(append([]jamf.BaseType{}, current.Members...), jamf.BaseType{ID: userID})
+	newMembers := append(append([]client.BaseType{}, current.Members...), client.BaseType{ID: userID})
 	annos, err = g.client.UpdateGroupMembers(ctx, groupID, current.Name, newMembers)
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: grant group member: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: grant group member: %w", err)
 	}
 
 	return []*v2.Grant{grant.NewGrant(entitlement.Resource, memberEntitlement, principal.Id)}, annos, nil
@@ -219,25 +219,25 @@ func (g *groupResourceType) Grant(ctx context.Context, principal *v2.Resource, e
 
 // Revoke removes gr's principal (a Jamf admin account) from the static
 // admin account group backing gr's entitlement resource.
-func (g *groupResourceType) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
-	ctx = jamf.WithFreshReads(ctx)
+func (g *groupBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
+	ctx = client.WithFreshReads(ctx)
 
-	groupID, userID, err := membershipIDs("revoke group member", resourceTypeUserAccount, gr.Entitlement.Resource.Id, gr.Principal.Id)
+	groupID, userID, err := membershipIDs("revoke group member", userAccountResourceType, gr.Entitlement.Resource.Id, gr.Principal.Id)
 	if err != nil {
 		return nil, err
 	}
 
 	current, annos, err := g.readGroupMembers(ctx, groupID)
 	if err != nil {
-		if jamf.IsNotFoundError(err) {
+		if client.IsNotFoundError(err) {
 			// The group has been deleted — a deleted group trivially has no
 			// membership left to revoke.
 			return annotations.New(&v2.GrantAlreadyRevoked{}), nil
 		}
-		return nil, fmt.Errorf("jamf-connector: revoke group member: %w", err)
+		return nil, fmt.Errorf("baton-jamf: revoke group member: %w", err)
 	}
 
-	remaining := make([]jamf.BaseType, 0, len(current.Members))
+	remaining := make([]client.BaseType, 0, len(current.Members))
 	found := false
 	for _, member := range current.Members {
 		if member.ID == userID {
@@ -253,7 +253,7 @@ func (g *groupResourceType) Revoke(ctx context.Context, gr *v2.Grant) (annotatio
 
 	annos, err = g.client.UpdateGroupMembers(ctx, groupID, current.Name, remaining)
 	if err != nil {
-		return nil, fmt.Errorf("jamf-connector: revoke group member: %w", err)
+		return nil, fmt.Errorf("baton-jamf: revoke group member: %w", err)
 	}
 
 	return annos, nil
@@ -261,7 +261,7 @@ func (g *groupResourceType) Revoke(ctx context.Context, gr *v2.Grant) (annotatio
 
 // readGroupMembers reads a group's members for Grant/Revoke, whose write replaces the whole list, from the
 // Jamf Pro API: the Classic read can return the list from before a write made seconds earlier.
-func (g *groupResourceType) readGroupMembers(ctx context.Context, groupID int) (*jamf.Group, annotations.Annotations, error) {
+func (g *groupBuilder) readGroupMembers(ctx context.Context, groupID int) (*client.Group, annotations.Annotations, error) {
 	proGroup, annos, err := g.client.GetProAccountGroup(ctx, groupID)
 	if err != nil {
 		if status.Code(err) == codes.PermissionDenied {
@@ -275,17 +275,17 @@ func (g *groupResourceType) readGroupMembers(ctx context.Context, groupID int) (
 		return nil, nil, status.Errorf(codes.Unavailable, "read the members of group %d: Jamf returned no member list", groupID)
 	}
 
-	members := make([]jamf.BaseType, 0, len(*proGroup.Members))
+	members := make([]client.BaseType, 0, len(*proGroup.Members))
 	for _, member := range *proGroup.Members {
-		members = append(members, jamf.BaseType{ID: member.ID, Name: member.Username})
+		members = append(members, client.BaseType{ID: member.ID, Name: member.Username})
 	}
-	return &jamf.Group{BaseType: jamf.BaseType{ID: groupID, Name: proGroup.Name}, Members: members}, annos, nil
+	return &client.Group{BaseType: client.BaseType{ID: groupID, Name: proGroup.Name}, Members: members}, annos, nil
 }
 
-func groupBuilder(client *jamf.Client, syncRoles, syncSites bool) *groupResourceType {
-	return &groupResourceType{
-		resourceType: resourceTypeGroup,
-		client:       client,
+func newGroupBuilder(jamfClient *client.Client, syncRoles, syncSites bool) *groupBuilder {
+	return &groupBuilder{
+		resourceType: groupResourceType,
+		client:       jamfClient,
 		syncRoles:    syncRoles,
 		syncSites:    syncSites,
 	}

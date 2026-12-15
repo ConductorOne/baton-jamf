@@ -41,26 +41,26 @@ func TestNew_UsesSelectedAPIClient(t *testing.T) {
 }
 
 func TestManagedDeviceResourceTypeIsOptIn(t *testing.T) {
-	annos := annotations.Annotations(resourceTypeManagedDevice.GetAnnotations())
+	annos := annotations.Annotations(managedDeviceResourceType.GetAnnotations())
 	if !annos.Contains(&v2.OptInRequired{}) {
 		t.Fatal("managedDevice resource type must carry the OptInRequired annotation")
 	}
 }
 
 func TestResourceSyncersIncludeManagedDevice(t *testing.T) {
-	j := &Jamf{}
+	j := &Connector{}
 	ids := make(map[string]bool)
 	for _, rb := range j.ResourceSyncers(context.Background()) {
 		ids[rb.ResourceType(context.Background()).GetId()] = true
 	}
 	for _, id := range []string{
-		resourceTypeUser.Id,
-		resourceTypeGroup.Id,
-		resourceTypeUserAccount.Id,
-		resourceTypeUserGroup.Id,
-		resourceTypeRole.Id,
-		resourceTypeSite.Id,
-		resourceTypeManagedDevice.Id,
+		userResourceType.Id,
+		groupResourceType.Id,
+		userAccountResourceType.Id,
+		userGroupResourceType.Id,
+		roleResourceType.Id,
+		siteResourceType.Id,
+		managedDeviceResourceType.Id,
 	} {
 		if !ids[id] {
 			t.Fatalf("expected %q to be registered as a resource syncer", id)

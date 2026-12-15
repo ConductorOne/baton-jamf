@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/conductorone/baton-jamf/pkg/client"
 	cfg "github.com/conductorone/baton-jamf/pkg/config"
-	"github.com/conductorone/baton-jamf/pkg/jamf"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	"github.com/conductorone/baton-sdk/pkg/cli"
@@ -15,8 +15,8 @@ import (
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
 )
 
-type Jamf struct {
-	client *jamf.Client
+type Connector struct {
+	client *client.Client
 
 	// accountProvisioningTarget is the resource type ID ("user" or
 	// "userAccount") that CreateAccount is allowed to create for this
@@ -35,97 +35,97 @@ type Jamf struct {
 }
 
 // userProvisioningActive treats an empty accountProvisioningTarget as "user"
-// (the documented default), so the zero-value *Jamf{} used for capabilities
+// (the documented default), so the zero-value *Connector{} used for capabilities
 // generation (main.go, bypassing New()) resolves the same default New()
 // would apply from an empty config value.
-func (j *Jamf) userProvisioningActive() bool {
-	return j.accountProvisioningTarget == "" || j.accountProvisioningTarget == resourceTypeUser.Id
+func (c *Connector) userProvisioningActive() bool {
+	return c.accountProvisioningTarget == "" || c.accountProvisioningTarget == userResourceType.Id
 }
 
-func (j *Jamf) userAccountProvisioningActive() bool {
-	return j.accountProvisioningTarget == resourceTypeUserAccount.Id
+func (c *Connector) userAccountProvisioningActive() bool {
+	return c.accountProvisioningTarget == userAccountResourceType.Id
 }
 
 func New(ctx context.Context, cc *cfg.Jamf, opts *cli.ConnectorOpts) (connectorbuilder.ConnectorBuilderV2, []connectorbuilder.Opt, error) {
 	httpClient, err := uhttp.NewClient(ctx, uhttp.WithLogger(true, ctxzap.Extract(ctx)))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("baton-jamf: failed to create uhttp client: %w", err)
 	}
 
 	wrapper, err := uhttp.NewBaseHttpClientWithContext(ctx, httpClient)
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: failed to create HTTP client: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: failed to create HTTP client: %w", err)
 	}
 
-	var tokenSource *jamf.TokenSource
+	var tokenSource *client.TokenSource
 	switch opts.SelectedAuthMethod {
 	case cfg.APIClientGroup:
-		tokenSource, err = jamf.NewAPIClientTokenSource(wrapper, cc.InstanceUrl, cc.JamfClientId, cc.JamfClientSecret)
+		tokenSource, err = client.NewAPIClientTokenSource(wrapper, cc.InstanceUrl, cc.JamfClientId, cc.JamfClientSecret)
 	default:
-		tokenSource, err = jamf.NewBasicTokenSource(wrapper, cc.InstanceUrl, cc.Username, cc.Password)
+		tokenSource, err = client.NewBasicTokenSource(wrapper, cc.InstanceUrl, cc.Username, cc.Password)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: failed to create token source: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: failed to create token source: %w", err)
 	}
 
-	client, err := jamf.NewClient(wrapper, cc.InstanceUrl, tokenSource)
+	jamfClient, err := client.NewClient(wrapper, cc.InstanceUrl, tokenSource)
 	if err != nil {
-		return nil, nil, fmt.Errorf("jamf-connector: failed to create client: %w", err)
+		return nil, nil, fmt.Errorf("baton-jamf: failed to create client: %w", err)
 	}
 	accountProvisioningTarget := cc.CreateAccountResourceType
 	if accountProvisioningTarget == "" {
-		accountProvisioningTarget = resourceTypeUser.Id
+		accountProvisioningTarget = userResourceType.Id
 	}
 
-	return &Jamf{
-		client:                    client,
+	return &Connector{
+		client:                    jamfClient,
 		accountProvisioningTarget: accountProvisioningTarget,
-		syncUsers:                 opts.WillSyncResourceType(resourceTypeUser.Id),
-		syncUserGroups:            opts.WillSyncResourceType(resourceTypeUserGroup.Id),
-		syncRoles:                 opts.WillSyncResourceType(resourceTypeRole.Id),
-		syncSites:                 opts.WillSyncResourceType(resourceTypeSite.Id),
-		syncUserAccounts:          opts.WillSyncResourceType(resourceTypeUserAccount.Id),
-		syncManagedDevices:        opts.WillSyncResourceType(resourceTypeManagedDevice.Id),
+		syncUsers:                 opts.WillSyncResourceType(userResourceType.Id),
+		syncUserGroups:            opts.WillSyncResourceType(userGroupResourceType.Id),
+		syncRoles:                 opts.WillSyncResourceType(roleResourceType.Id),
+		syncSites:                 opts.WillSyncResourceType(siteResourceType.Id),
+		syncUserAccounts:          opts.WillSyncResourceType(userAccountResourceType.Id),
+		syncManagedDevices:        opts.WillSyncResourceType(managedDeviceResourceType.Id),
 	}, nil, nil
 }
 
-func (j *Jamf) Metadata(ctx context.Context) (*v2.ConnectorMetadata, error) {
+func (c *Connector) Metadata(ctx context.Context) (*v2.ConnectorMetadata, error) {
 	return &v2.ConnectorMetadata{
 		DisplayName: "Jamf",
 		Description: "Connector syncing groups, users, user accounts, user groups, sites, roles, and managed devices from Jamf Pro to Baton, " +
 			"with Grant/Revoke for groups, user groups, roles, sites and managed devices, and account provisioning (create/delete) for users and user accounts",
-		AccountCreationSchema: j.accountCreationSchema(),
+		AccountCreationSchema: c.accountCreationSchema(),
 	}, nil
 }
 
-func (j *Jamf) Validate(ctx context.Context) (annotations.Annotations, error) {
-	tokenDetails, annos, err := j.client.GetTokenDetails(ctx)
+func (c *Connector) Validate(ctx context.Context) (annotations.Annotations, error) {
+	tokenDetails, annos, err := c.client.GetTokenDetails(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("jamf-connector: error fetching token details: %w", err)
+		return nil, fmt.Errorf("baton-jamf: error fetching token details: %w", err)
 	}
 
 	if reflect.ValueOf(tokenDetails).IsZero() {
-		return nil, fmt.Errorf("jamf-connector: missing token details")
+		return nil, fmt.Errorf("baton-jamf: missing token details")
 	}
 	return annos, nil
 }
 
-func (j *Jamf) ResourceSyncers(ctx context.Context) []connectorbuilder.ResourceSyncerV2 {
+func (c *Connector) ResourceSyncers(ctx context.Context) []connectorbuilder.ResourceSyncerV2 {
 	return []connectorbuilder.ResourceSyncerV2{
-		j.userSyncer(),
-		groupBuilder(j.client, j.syncRoles, j.syncSites),
-		j.userAccountSyncer(),
-		userGroupBuilder(j.client),
-		siteBuilder(j.client, j.syncUsers, j.syncUserGroups, j.syncUserAccounts),
-		roleBuilder(j.client, j.syncUserAccounts),
-		managedDeviceBuilder(j.client, j.syncUsers),
+		c.userSyncer(),
+		newGroupBuilder(c.client, c.syncRoles, c.syncSites),
+		c.userAccountSyncer(),
+		newUserGroupBuilder(c.client),
+		newSiteBuilder(c.client, c.syncUsers, c.syncUserGroups, c.syncUserAccounts),
+		newRoleBuilder(c.client, c.syncUserAccounts),
+		newManagedDeviceBuilder(c.client, c.syncUsers),
 	}
 }
 
 // accountCreationSchema declares the C1 UI form fields for whichever account
 // type is currently configured for creation (see accountProvisioningTarget).
-func (j *Jamf) accountCreationSchema() *v2.ConnectorAccountCreationSchema {
-	if j.userAccountProvisioningActive() {
+func (c *Connector) accountCreationSchema() *v2.ConnectorAccountCreationSchema {
+	if c.userAccountProvisioningActive() {
 		return userAccountCreationSchema()
 	}
 	return userCreationSchema()
@@ -133,24 +133,24 @@ func (j *Jamf) accountCreationSchema() *v2.ConnectorAccountCreationSchema {
 
 // userSyncer returns the "user" resource syncer, wrapped with account-creation
 // capability only when create-account-resource-type targets "user". See
-// provisionableUserType for why only ever registering one target as an
+// provisionableUserBuilder for why only ever registering one target as an
 // AccountManagerV2 matters.
-func (j *Jamf) userSyncer() connectorbuilder.ResourceSyncerV2 {
-	base := userBuilder(j.client, j.syncManagedDevices)
-	if j.userProvisioningActive() {
-		return &provisionableUserType{base}
+func (c *Connector) userSyncer() connectorbuilder.ResourceSyncerV2 {
+	base := newUserBuilder(c.client, c.syncManagedDevices)
+	if c.userProvisioningActive() {
+		return &provisionableUserBuilder{base}
 	}
 	return base
 }
 
 // userAccountSyncer returns the "userAccount" resource syncer, wrapped with
 // account-creation capability only when create-account-resource-type targets
-// "userAccount". See provisionableUserType for why only ever registering one
+// "userAccount". See provisionableUserBuilder for why only ever registering one
 // target as an AccountManagerV2 matters.
-func (j *Jamf) userAccountSyncer() connectorbuilder.ResourceSyncerV2 {
-	base := userAccountBuilder(j.client)
-	if j.userAccountProvisioningActive() {
-		return &provisionableUserAccountType{base}
+func (c *Connector) userAccountSyncer() connectorbuilder.ResourceSyncerV2 {
+	base := newUserAccountBuilder(c.client)
+	if c.userAccountProvisioningActive() {
+		return &provisionableUserAccountBuilder{base}
 	}
 	return base
 }

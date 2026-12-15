@@ -6,7 +6,7 @@ import (
 )
 
 var (
-	resourceTypeUser = &v2.ResourceType{
+	userResourceType = &v2.ResourceType{
 		Id:          "user",
 		DisplayName: "User",
 		Traits: []v2.ResourceType_Trait{
@@ -14,7 +14,7 @@ var (
 		},
 		Annotations: annotations.New(&v2.SkipEntitlementsAndGrants{}),
 	}
-	resourceTypeGroup = &v2.ResourceType{
+	groupResourceType = &v2.ResourceType{
 		Id:          "group",
 		DisplayName: "Group",
 		Traits: []v2.ResourceType_Trait{
@@ -22,7 +22,7 @@ var (
 		},
 		Annotations: annotations.New(&v2.SkipEntitlements{}),
 	}
-	resourceTypeUserAccount = &v2.ResourceType{
+	userAccountResourceType = &v2.ResourceType{
 		Id:          "userAccount",
 		DisplayName: "User Account",
 		Traits: []v2.ResourceType_Trait{
@@ -30,12 +30,12 @@ var (
 		},
 		Annotations: annotations.New(&v2.SkipEntitlementsAndGrants{}),
 	}
-	resourceTypeSite = &v2.ResourceType{
+	siteResourceType = &v2.ResourceType{
 		Id:          "site",
 		DisplayName: "Site",
 		Annotations: annotations.New(&v2.SkipEntitlements{}),
 	}
-	resourceTypeUserGroup = &v2.ResourceType{
+	userGroupResourceType = &v2.ResourceType{
 		Id:          "userGroup",
 		DisplayName: "User Group",
 		Traits: []v2.ResourceType_Trait{
@@ -43,7 +43,7 @@ var (
 		},
 		Annotations: annotations.New(&v2.SkipEntitlements{}),
 	}
-	resourceTypeRole = &v2.ResourceType{
+	roleResourceType = &v2.ResourceType{
 		Id:          "role",
 		DisplayName: "Role",
 		Traits: []v2.ResourceType_Trait{
@@ -51,7 +51,7 @@ var (
 		},
 		Annotations: annotations.New(&v2.SkipEntitlements{}, &v2.TypeScopedGrants{}),
 	}
-	resourceTypeManagedDevice = &v2.ResourceType{
+	managedDeviceResourceType = &v2.ResourceType{
 		Id:          "managedDevice",
 		DisplayName: "Managed Device",
 		Traits: []v2.ResourceType_Trait{
