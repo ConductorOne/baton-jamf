@@ -131,21 +131,6 @@ type Privileges struct {
 	CasperImaging []string `json:"casper_imaging" xml:"casper_imaging>privilege,omitempty"`
 }
 
-// IsEmpty reports whether every privilege category is empty — i.e. this
-// Privileges value grants nothing.
-func (p *Privileges) IsEmpty() bool {
-	if p == nil {
-		return true
-	}
-	return len(p.JSSObjects) == 0 &&
-		len(p.JSSSettings) == 0 &&
-		len(p.JSSActions) == 0 &&
-		len(p.Recon) == 0 &&
-		len(p.CasperAdmin) == 0 &&
-		len(p.CasperRemote) == 0 &&
-		len(p.CasperImaging) == 0
-}
-
 // Map returns a copy of p with fn applied to each of its 7 categories.
 func (p Privileges) Map(fn func([]string) []string) Privileges {
 	return Privileges{
@@ -294,18 +279,13 @@ type UserCreateBody struct {
 // The Classic API only accepts XML for POST/PUT requests (JSON is GET-only),
 // so this is marshaled with encoding/xml, not encoding/json.
 type UserAccountCreateBody struct {
-	XMLName      xml.Name `xml:"account"`
-	Name         string   `xml:"name"`
-	Password     string   `xml:"password"`
-	FullName     string   `xml:"full_name,omitempty"`
-	Email        string   `xml:"email,omitempty"`
-	Enabled      string   `xml:"enabled,omitempty"`
-	AccessLevel  string   `xml:"access_level,omitempty"`
-	PrivilegeSet string   `xml:"privilege_set,omitempty"`
-	// Privileges is only meaningful (and should only be set) when
-	// PrivilegeSet is "Custom" — a pointer so the whole <privileges> element
-	// is omitted otherwise.
-	Privileges *Privileges `xml:"privileges,omitempty"`
+	XMLName     xml.Name `xml:"account"`
+	Name        string   `xml:"name"`
+	Password    string   `xml:"password"`
+	FullName    string   `xml:"full_name,omitempty"`
+	Email       string   `xml:"email,omitempty"`
+	Enabled     string   `xml:"enabled,omitempty"`
+	AccessLevel string   `xml:"access_level,omitempty"`
 }
 
 // privilegesUpdateBody is the minimal XML PUT body for
@@ -449,6 +429,13 @@ func (a ProAccount) UserAccount() *UserAccount {
 type ProAccountsResponse struct {
 	TotalCount int          `json:"totalCount"`
 	Results    []ProAccount `json:"results"`
+}
+
+// ProAccountGroup is the part of GET /api/v1/account-groups/{id} the connector reads.
+type ProAccountGroup struct {
+	Name string `json:"name"`
+	// Members is nil when the response has no members key.
+	Members *[]ProAccount `json:"members"`
 }
 
 // SiteObject is an object (user, user group, ...) assigned to a site (GET /api/v1/sites/{id}/objects).

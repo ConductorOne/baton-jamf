@@ -40,23 +40,6 @@ func pageGrants(grants []*v2.Grant, cursor string) ([]*v2.Grant, string, error) 
 	return page, nextCursor, nil
 }
 
-// stringSliceFromProfile reads a repeated-string field out of an account
-// creation profile map (as produced by structpb's AsMap — a []interface{} of
-// strings), tolerating an absent or wrongly-typed field by returning nil.
-func stringSliceFromProfile(profileMap map[string]interface{}, key string) []string {
-	raw, ok := profileMap[key].([]interface{})
-	if !ok {
-		return nil
-	}
-	out := make([]string, 0, len(raw))
-	for _, v := range raw {
-		if s, ok := v.(string); ok && s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
 // requirePrincipalType rejects principalType unless it matches want, naming
 // noun/verb in the InvalidArgument message (e.g. "group membership" /
 // "granted to user accounts").

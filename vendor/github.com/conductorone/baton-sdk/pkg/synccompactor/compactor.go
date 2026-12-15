@@ -41,10 +41,14 @@ type Compactor struct {
 	tmpDir             string
 	destDir            string
 	runDuration        time.Duration
-	syncLimit          int
 	c1zOptions         []dotc1z.C1ZOption
 	skipGrantExpansion bool
 	failFastInvariants bool
+	replaceGrants      bool
+	// replacedGrants is set when applyReplaceGrants deleted at least one grant.
+	// Deletions are revocations, which the incremental expander does not apply,
+	// so expandGrants runs full expansion when this is set.
+	replacedGrants bool
 	// incrementalExpansion enables diff-aware expansion. The compactor loads the
 	// graph itself from entries[0], so callers cannot pair a graph with the wrong
 	// artifact. incrementalBaseGraph holds that validated, store-loaded graph.
@@ -148,13 +152,6 @@ func WithRunDuration(runDuration time.Duration) Option {
 	}
 }
 
-// WithSyncLimit sets the number of syncs to keep after compaction cleanup.
-func WithSyncLimit(limit int) Option {
-	return func(c *Compactor) {
-		c.syncLimit = limit
-	}
-}
-
 // WithC1ZOptions sets the C1Z options to use for the compactor.
 // This allows tweaking C1Z opts such as encoder/decoder parallelism.
 func WithC1ZOptions(opts ...dotc1z.C1ZOption) Option {
@@ -178,6 +175,48 @@ func WithFailFastInvariants() Option {
 		c.failFastInvariants = true
 	}
 }
+
+// WithReplaceGrants makes a later input's grants for a resource replace the
+// grants already compacted for that resource. It is off by default, so grants
+// only accumulate.
+//
+// An input after entries[0] replaces the grants of a resource when that input
+// synced grants for the resource (recorded in Requested.Targets on a partial
+// sync, or across the synced resource types on a full sync, excluding resources
+// or resource types with SkipGrants, SkipEntitlementsAndGrants, or
+// TypeScopedGrants) and holds at least one grant whose entitlement belongs to
+// that resource. Every grant on any entitlement of that resource is then
+// removed from the result, except the grants that input holds itself and any
+// cross-resource grants emitted by an even newer input. Grants whose
+// entitlement belongs to a resource the partial sync did not target — such as
+// role grants whose principal is a targeted user, or cross-resource grants
+// emitted while syncing that user — are preserved. Partial syncs without
+// recorded target metadata do not replace grants.
+//
+// When several inputs target and hold grants for the same resource, only the
+// newest input's grants for it (plus any newer cross-resource grants) survive.
+//
+// Grant expansion: if replacement removed any grant, the compaction runs full
+// expansion even when WithIncrementalExpansion is set, because the incremental
+// expander applies additions only. Before full expansion, the compactor rolls
+// back the output's expanded grants (the RollbackExpansion rules), so grants
+// derived from removed grants are not kept, and expansion re-derives the rest
+// from the direct grants that remain. A compaction that skips expansion
+// (WithSkipGrantExpansion, or a partial-typed output) runs no rollback and
+// restores nothing.
+//
+// Only the overlay and k-way merges implement this. The auto mode never picks
+// fold when this is set, and NewCompactor returns ErrReplaceGrantsRequiresRebuild
+// when WithPebbleCompactorMode forces fold.
+func WithReplaceGrants(replaceGrants bool) Option {
+	return func(c *Compactor) {
+		c.replaceGrants = replaceGrants
+	}
+}
+
+// ErrReplaceGrantsRequiresRebuild is returned by NewCompactor when WithReplaceGrants
+// is combined with PebbleCompactorModeFold.
+var ErrReplaceGrantsRequiresRebuild = errors.New("compactor: WithReplaceGrants is not supported by the fold merge")
 
 // syncIDPattern bounds a CompactableSync.SyncID to the shape the SDK itself
 // mints (KSUIDs; see dotc1z sync-run id minting). SyncIDs participate in
@@ -213,6 +252,9 @@ func NewCompactor(ctx context.Context, outputDir string, compactableSyncs []*Com
 		return nil, nil, fmt.Errorf("%w: got %q", ErrUnsupportedEngine, c.engine)
 	}
 	c.engine = c1zstore.EnginePebble
+	if c.replaceGrants && c.pebbleMode == PebbleCompactorModeFold {
+		return nil, nil, ErrReplaceGrantsRequiresRebuild
+	}
 
 	c.tmpDir = tempdir.Resolve(c.tmpDir)
 	tmpDir, err := os.MkdirTemp(c.tmpDir, "baton-sync-compactor-")
@@ -274,9 +316,6 @@ func (c *Compactor) Compact(ctx context.Context) (_ *CompactableSync, retErr err
 
 	opts := make([]dotc1z.C1ZOption, len(c.c1zOptions))
 	copy(opts, c.c1zOptions)
-	if c.syncLimit > 0 {
-		opts = append(opts, dotc1z.WithSyncLimit(c.syncLimit))
-	}
 	if err := c.rejectUnsupportedInputs(); err != nil {
 		return nil, err
 	}
@@ -682,7 +721,13 @@ func (c *Compactor) expandGrantsIncremental(ctx context.Context, newSyncId strin
 		}
 		return false, fmt.Errorf("incremental expansion: clone base graph: %w", err)
 	}
-	incrementalStore := sync.NewExpanderStore(c.compactedC1z)
+	incrementalStore, err := sync.NewExpanderStore(c.compactedC1z)
+	if err != nil {
+		if endErr := c.restoreEndedSync(ctx); endErr != nil {
+			return false, endErr
+		}
+		return false, fmt.Errorf("incremental expansion: expander store: %w", err)
+	}
 	if c.incrementalTestHook != nil {
 		incrementalStore = &incrementalFaultStore{ExpanderStore: incrementalStore, hook: c.incrementalTestHook}
 	}
@@ -1066,6 +1111,8 @@ func (c *Compactor) expandGrants(ctx context.Context, newSyncId string, compacti
 	switch {
 	case !c.incrementalExpansion:
 		logIncrementalOutcome(ctx, "not_attempted", "not_requested")
+	case c.replacedGrants:
+		logIncrementalOutcome(ctx, "declined", "replace_grants")
 	default:
 		baseGraph, loadErr := c.loadIncrementalBaseGraph(ctx)
 		if loadErr != nil {
@@ -1106,6 +1153,12 @@ func (c *Compactor) expandGrants(ctx context.Context, newSyncId string, compacti
 			c.incrementalExpansionRan = true
 			logIncrementalOutcome(ctx, "succeeded", "none")
 			return nil
+		}
+	}
+
+	if c.replacedGrants {
+		if err := c.clearExpandedGrantsForReplace(ctx, newSyncId); err != nil {
+			return err
 		}
 	}
 

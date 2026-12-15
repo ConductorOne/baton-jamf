@@ -52,9 +52,11 @@
 // responses are JSON, but POST/PUT request bodies must be XML — a JSON POST
 // body is rejected with 415, exactly like the real API.
 //
-// The Pro endpoints GET /api/v1/users, GET /api/v1/accounts and GET
-// /api/v1/sites/{id}/objects are mocked in proapi.go from the same seeded
-// users, admin accounts and sites the Classic endpoints serve.
+// The Pro endpoints GET /api/v1/users, GET /api/v1/accounts, GET
+// /api/v1/sites/{id}/objects, GET /api/v1/account-groups/{id}, DELETE
+// /api/v1/accounts/{id} and DELETE /api/v1/users/{id} are mocked in proapi.go
+// from the same seeded users, admin accounts, admin groups and sites the
+// Classic endpoints serve.
 //
 // Managed devices (computers and mobile devices) are mocked in devices.go:
 // the v4 computers-inventory list/detail/PATCH and the v2 mobile-devices
@@ -441,13 +443,12 @@ func (s *server) requireBearer(w http.ResponseWriter, r *http.Request) bool {
 
 // ── Directory users (/JSSResource/users) ────────────────────────────────────
 
-// handleUserByID dispatches GET (by numeric ID) / POST (create, ID must be
-// 0) / DELETE (by numeric ID) on /JSSResource/users/id/{id}.
+// handleUserByID dispatches GET (by numeric ID) / PUT (sites) / POST (create,
+// ID must be 0) on /JSSResource/users/id/{id}.
 //
 // Doc URLs:
 //   - https://developer.jamf.com/jamf-pro/reference/finduserbyid
 //   - https://developer.jamf.com/jamf-pro/reference/createuserbyid
-//   - https://developer.jamf.com/jamf-pro/reference/deleteuserbyid
 func (s *server) handleUserByID(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBearer(w, r) {
 		return
@@ -515,21 +516,6 @@ func (s *server) handleUserByID(w http.ResponseWriter, r *http.Request) {
 		// createuserbyid declares 201 with no response body schema; the docs
 		// state only that the result includes the created resource's ID.
 		writeJSON(w, http.StatusCreated, createResponse{ID: id})
-
-	case http.MethodDelete:
-		s.mu.Lock()
-		_, ok := s.users[id]
-		if ok {
-			delete(s.users, id)
-			s.userList = deleteByID(s.userList, id, func(u *jamf.User) int { return u.ID })
-			s.removeUserFromAllUserGroupsLocked(id)
-		}
-		s.mu.Unlock()
-		if !ok {
-			writeJSONError(w, http.StatusNotFound, "user not found")
-			return
-		}
-		w.WriteHeader(http.StatusOK)
 
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -694,13 +680,12 @@ func (s *server) handleListAccounts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, jamf.AccountsResponse{Accounts: jamf.BaseAccount{Users: users, Groups: groups}})
 }
 
-// handleAccountByID dispatches GET / POST (create) / DELETE on
+// handleAccountByID dispatches GET / PUT (privileges) / POST (create) on
 // /JSSResource/accounts/userid/{id}.
 //
 // Doc URLs:
 //   - https://developer.jamf.com/jamf-pro/reference/findaccountsbyid
 //   - https://developer.jamf.com/jamf-pro/reference/createaccountbyid
-//   - https://developer.jamf.com/jamf-pro/reference/deleteaccountbyid
 func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 	if !s.requireBearer(w, r) {
 		return
@@ -759,7 +744,6 @@ func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			allowed []string
 		}{
 			{"access_level", body.AccessLevel, validAccessLevels},
-			{"privilege_set", body.PrivilegeSet, validPrivilegeSets},
 			{"enabled", body.Enabled, validEnabledValues},
 		}
 		for _, c := range enumChecks {
@@ -788,10 +772,11 @@ func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			Email:        body.Email,
 			Enabled:      body.Enabled,
 			AccessLevel:  body.AccessLevel,
-			PrivilegeSet: body.PrivilegeSet,
+			PrivilegeSet: privilegeSetCustom,
 		}
-		if body.Privileges != nil {
-			a.Privileges = *body.Privileges
+		// Jamf stores an omitted access_level as Full Access, and a new account as Custom with no privileges.
+		if a.AccessLevel == "" {
+			a.AccessLevel = accessLevelFullAccess
 		}
 		s.accounts[a.ID] = a
 		s.accountList = append(s.accountList, a)
@@ -801,21 +786,6 @@ func (s *server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 		// createaccountbyid declares 201 with no response body schema; the
 		// docs state only that the result includes the created resource's ID.
 		writeJSON(w, http.StatusCreated, createResponse{ID: id})
-
-	case http.MethodDelete:
-		s.mu.Lock()
-		_, ok := s.accounts[id]
-		if ok {
-			delete(s.accounts, id)
-			s.accountList = deleteByID(s.accountList, id, func(a *jamf.UserAccount) int { return a.ID })
-			s.removeAccountFromAllGroupsLocked(id)
-		}
-		s.mu.Unlock()
-		if !ok {
-			writeJSONError(w, http.StatusNotFound, "account not found")
-			return
-		}
-		w.WriteHeader(http.StatusOK)
 
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -1405,6 +1375,9 @@ func run() error {
 	mux.HandleFunc("/api/v1/api-role-privileges", s.handleListPrivileges)
 	mux.HandleFunc("/api/v1/users", s.handleProListUsers)
 	mux.HandleFunc("/api/v1/accounts", s.handleProListAccounts)
+	mux.HandleFunc("DELETE /api/v1/accounts/{id}", s.handleProDeleteAccount)
+	mux.HandleFunc("DELETE /api/v1/users/{id}", s.handleProDeleteUser)
+	mux.HandleFunc("/api/v1/account-groups/{id}", s.handleProAccountGroup)
 	mux.HandleFunc("/api/v1/sites/{id}/objects", s.handleProSiteObjects)
 
 	mux.HandleFunc("/JSSResource/users/id/", s.handleUserByID)

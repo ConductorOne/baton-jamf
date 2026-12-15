@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -43,9 +45,19 @@ func groupDetailsResponse(id int, name string, memberIDs []int) map[string]any {
 	}
 }
 
-// groupHandler serves GET /JSSResource/accounts/groupid/{id}, returning the
-// n-th entry of getMemberSnapshots on the n-th GET (clamped to the last
-// entry once exhausted). Every PUT body received is appended to putBodies.
+// proGroupResponse is the GET /api/v1/account-groups/{id} body for a group with memberIDs.
+func proGroupResponse(id int, name string, memberIDs []int) map[string]any {
+	members := make([]map[string]any, 0, len(memberIDs))
+	for _, memberID := range memberIDs {
+		members = append(members, map[string]any{"id": strconv.Itoa(memberID), "username": fmt.Sprintf("user%d", memberID)})
+	}
+	return map[string]any{"id": strconv.Itoa(id), "name": name, "members": members}
+}
+
+// groupHandler serves GET /JSSResource/accounts/groupid/{id} and the Pro
+// GET /api/v1/account-groups/{id}, returning the n-th entry of
+// getMemberSnapshots on the n-th GET of either (clamped to the last entry
+// once exhausted). Every PUT body received is appended to putBodies.
 // The account GET Grant's Group Access guard also issues
 // (/JSSResource/accounts/userid/{id}) is routed to a Group Access account by
 // default — see accountAccessLevelHandler and routeByPath for tests that
@@ -72,6 +84,10 @@ func rawGroupHandler(t *testing.T, groupID int, groupName string, getMemberSnaps
 			}
 			getCount++
 			w.Header().Set("Content-Type", "application/json")
+			if strings.HasPrefix(r.URL.Path, "/api/v1/account-groups/") {
+				encodeJSON(t, w, proGroupResponse(groupID, groupName, getMemberSnapshots[idx]))
+				return
+			}
 			_ = json.NewEncoder(w).Encode(groupDetailsResponse(groupID, groupName, getMemberSnapshots[idx]))
 		case http.MethodPut:
 			body, err := io.ReadAll(r.Body)
@@ -130,6 +146,12 @@ func groupNotFoundHandler(t *testing.T) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Fatalf("unexpected method %s, expected no write for a 404'd group", r.Method)
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/account-groups/") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			encodeJSON(t, w, map[string]any{"httpStatus": 404, "errors": []map[string]any{{"code": "INVALID_ID", "description": "Unable to find account group with ID 7"}}})
+			return
 		}
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -190,20 +212,80 @@ func TestGroupGrant_AlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 	}
 }
 
-func TestGroupGrant_EmptyMemberList_AbortsWithoutWrite(t *testing.T) {
-	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{}}, &putBodies))
-	g := groupBuilder(client, false, false)
+// proMissingMemberList makes proAccountGroupHandler answer 200 with no members key.
+const proMissingMemberList = -1
 
-	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
-	if err == nil {
-		t.Fatal("expected an error when Jamf returns no members")
+// proAccountGroupHandler answers GET /api/v1/account-groups/{id} with proMemberIDs when proStatus is 200, and with
+// Jamf's 403 (missing privilege) or route-level 404 (no such endpoint) otherwise; every other request goes to next.
+func proAccountGroupHandler(t *testing.T, proStatus int, proMemberIDs []int, next http.HandlerFunc) http.HandlerFunc {
+	t.Helper()
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !strings.HasPrefix(request.URL.Path, "/api/v1/account-groups/") {
+			next(writer, request)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		switch proStatus {
+		case http.StatusOK:
+			encodeJSON(t, writer, proGroupResponse(7, "Test Group", proMemberIDs))
+		case proMissingMemberList:
+			encodeJSON(t, writer, map[string]any{"id": "7", "name": "Test Group"})
+		case http.StatusForbidden:
+			writer.WriteHeader(http.StatusForbidden)
+			encodeJSON(t, writer, map[string]any{"httpStatus": 403, "errors": []map[string]any{{"code": "INVALID_PRIVILEGE", "description": "Forbidden"}}})
+		default:
+			writer.WriteHeader(proStatus)
+			encodeJSON(t, writer, map[string]any{"httpStatus": proStatus, "errors": []map[string]any{}})
+		}
 	}
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("expected FailedPrecondition, got %v", err)
+}
+
+// putMemberIDs lists the member ids a group PUT body sends.
+func putMemberIDs(body []byte) []string {
+	var ids []string
+	for _, match := range regexp.MustCompile(`<id>(\d+)</id>`).FindAllSubmatch(body, -1) {
+		ids = append(ids, string(match[1]))
 	}
-	if len(putBodies) != 0 {
-		t.Errorf("expected no PUT when the member list is empty, got %d", len(putBodies))
+	return ids
+}
+
+// The Classic read can return the member list from before a write made seconds earlier, and the PUT saves the
+// whole list, so Grant must build it from the Jamf Pro API.
+func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
+	testCases := []struct {
+		name           string
+		proStatus      int
+		proMemberIDs   []int
+		classicMembers []int
+		wantCode       codes.Code
+		wantPut        []string
+	}{
+		{name: "a member the Classic read missed is kept", proStatus: http.StatusOK, proMemberIDs: []int{10, 20}, classicMembers: []int{10}, wantPut: []string{"10", "20", "42"}},
+		{name: "an empty group gets its first member", proStatus: http.StatusOK, classicMembers: []int{10}, wantPut: []string{"42"}},
+		{name: "without Read Account Groups nothing is written", proStatus: http.StatusForbidden, classicMembers: []int{10}, wantCode: codes.PermissionDenied},
+		{name: "a response without the member list writes nothing", proStatus: proMissingMemberList, classicMembers: []int{10}, wantCode: codes.Unavailable},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var putBodies [][]byte
+			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
+			client := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
+			g := groupBuilder(client, false, false)
+
+			_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
+			if status.Code(err) != testCase.wantCode {
+				t.Fatalf("expected %v, got %v", testCase.wantCode, err)
+			}
+			if testCase.wantPut == nil {
+				if len(putBodies) != 0 {
+					t.Fatalf("expected no PUT, got %s", putBodies[0])
+				}
+				return
+			}
+			if len(putBodies) != 1 || !slices.Equal(putMemberIDs(putBodies[0]), testCase.wantPut) {
+				t.Fatalf("expected one PUT with members %v, got %q", testCase.wantPut, putBodies)
+			}
+		})
 	}
 }
 
@@ -340,21 +422,45 @@ func TestGroupRevoke_NotAMember_MapsToGrantAlreadyRevoked(t *testing.T) {
 	}
 }
 
-func TestGroupRevoke_EmptyMemberList_ReturnsRetryableErrorNoWrite(t *testing.T) {
-	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{}}, &putBodies))
-	g := groupBuilder(client, false, false)
+// A stale Classic list can still hold a member revoked seconds earlier, and saving it would give that access back.
+func TestGroupRevoke_ReadsMembersFromProAPI(t *testing.T) {
+	testCases := []struct {
+		name               string
+		proStatus          int
+		proMemberIDs       []int
+		classicMembers     []int
+		wantCode           codes.Code
+		wantPut            []string
+		wantAlreadyRevoked bool
+	}{
+		{name: "a member the Classic read still lists stays removed", proStatus: http.StatusOK, proMemberIDs: []int{10, 42}, classicMembers: []int{10, 30, 42}, wantPut: []string{"10"}},
+		{name: "an empty group is already revoked", proStatus: http.StatusOK, classicMembers: []int{42}, wantAlreadyRevoked: true},
+		{name: "a Jamf Pro without the endpoint is not read as a deleted group", proStatus: http.StatusNotFound, classicMembers: []int{42}, wantCode: codes.FailedPrecondition},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var putBodies [][]byte
+			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
+			client := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
+			g := groupBuilder(client, false, false)
 
-	gr := groupRevokeGrant(t, 7, 42)
-	_, err := g.Revoke(context.Background(), gr)
-	if err == nil {
-		t.Fatal("expected an error when Jamf returns no members")
-	}
-	if status.Code(err) != codes.Unavailable {
-		t.Errorf("expected Unavailable, got %v", err)
-	}
-	if len(putBodies) != 0 {
-		t.Errorf("expected no PUT when the member list is empty, got %d", len(putBodies))
+			annos, err := g.Revoke(context.Background(), groupRevokeGrant(t, 7, 42))
+			if status.Code(err) != testCase.wantCode {
+				t.Fatalf("expected %v, got %v", testCase.wantCode, err)
+			}
+			if alreadyRevoked, _ := annos.Pick(&v2.GrantAlreadyRevoked{}); alreadyRevoked != testCase.wantAlreadyRevoked {
+				t.Errorf("expected GrantAlreadyRevoked=%v, got %v", testCase.wantAlreadyRevoked, annos)
+			}
+			if testCase.wantPut == nil {
+				if len(putBodies) != 0 {
+					t.Fatalf("expected no PUT, got %s", putBodies[0])
+				}
+				return
+			}
+			if len(putBodies) != 1 || !slices.Equal(putMemberIDs(putBodies[0]), testCase.wantPut) {
+				t.Fatalf("expected one PUT with members %v, got %q", testCase.wantPut, putBodies)
+			}
+		})
 	}
 }
 

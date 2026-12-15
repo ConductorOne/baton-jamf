@@ -2,7 +2,7 @@
 
 `baton-jamf` is a connector for Jamf built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It communicates with the Jamf API to sync data about users, user accounts, groups, user groups, roles, sites, and managed devices, and can provision Jamf accounts (create/delete) and grant/revoke access to groups, user groups, roles, sites, and managed devices.
 
-Check out [Baton](https://github.com/conductorone/baton) to learn more the project in general.
+Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the project in general.
 
 ## Capabilities
 
@@ -22,7 +22,7 @@ Requires Jamf Pro 11.26.0 or later (`GET /api/v1/users` was added in 11.26.0). M
 Pick one method with `--auth-method`:
 
 - `username-password` (default): a local Jamf Pro account, set with `--username` and `--password`. The connector exchanges them for a short-lived bearer token and requests a new one shortly before it expires.
-- `api-client`: a Jamf Pro API client, set with `--jamf-client-id` and `--jamf-client-secret`. Assign the client API roles that carry the privileges below.
+- `api-client`: a Jamf Pro API client, set with `--jamf-client-id` and `--jamf-client-secret`. Assign the client API roles that carry the privileges below. An API client can't hold the Administrator privilege set, even with every privilege, so it can't grant the `Administrator`, `Auditor` or `Enrollment Only` roles or add members to admin groups that use them; use `username-password` with an Administrator account for those.
 
 Each method's flags are required only when that method is selected.
 
@@ -41,29 +41,35 @@ The Administrator privilege set covers everything. For least privilege, grant:
 | Sync managed devices (opt-in) | `Read Computers`, `Read Mobile Devices` |
 | Create/delete users | `Create User` and `Read User` (the connector reads the user back after creating); `Delete User` |
 | Create/delete user accounts | `Create Accounts` and `Read Accounts`; `Delete Accounts` |
-| Group Grant/Revoke (`userAccount` principal) | `Read Accounts`, `Update Accounts` |
+| Group Grant/Revoke (`userAccount` principal) | `Read Accounts`, `Update Accounts`, `Read Account Groups` |
 | Role Grant/Revoke (`userAccount`/`group` principal) | `Read Accounts`, `Update Accounts` (`Read API Roles` is not needed for writes) |
 | User Group Grant/Revoke (static group) | `Read Static User Groups`, `Update Static User Groups` |
 | Site Grant/Revoke (`user` principal) | `Read User`, `Update User` |
 | Managed Device Grant/Revoke | Computers: `Read Computers`, `Update Computers`, `Read User`. Mobile devices: `Read Mobile Devices`, `Update Mobile Devices`, `Read User`, plus `Assign Users to Mobile Devices` to Grant (clearing the assignee on Revoke doesn't need it) |
 
-`Read Accounts`/`Create Accounts`/`Update Accounts`/`Delete Accounts` cover both admin user accounts and admin groups — Jamf has no separate privilege for account groups. Every write path reads the object first, so each `Update` privilege above needs its `Read` counterpart too.
+`Read Accounts`/`Create Accounts`/`Update Accounts`/`Delete Accounts` cover both admin user accounts and admin groups; reading a group's members for Group Grant/Revoke needs `Read Account Groups`. Every write path reads the object first, so each `Update` privilege above needs its `Read` counterpart too.
+
+Without the Administrator privilege set, Jamf only lets an account or API client hand out privileges it holds itself:
+
+- Granting or revoking an `Administrator`, `Auditor` or `Enrollment Only` role, and adding or removing a member of a group that has one of them, need the Administrator privilege set, which an API client can't hold.
+- Changing a `Custom` account or group, including adding or removing a group member, needs every privilege it holds, including `Read License Information`, which every `Custom` set keeps.
+- Deleting an account needs neither.
 
 A missing privilege fails the sync or the operation with a permission error.
 
 Group Grant/Revoke adds or removes a `userAccount` from an admin account
-group's member list. A group with no members cannot receive its first member
-through the connector, and Revoke on such a group returns a retryable error
-instead of reporting success. Only Group Access
-accounts can usefully be granted membership — a Full or Site Access account's
-rights come from its own `privilege_set`, not its groups, so Grant rejects
-adding one (membership grants it nothing). Do not use Grant/Revoke on
+group's member list. Only Group Access accounts can usefully be granted
+membership — a Full or Site Access account's rights come from its own
+`privilege_set`, not its groups, so Grant rejects adding one (membership grants
+it nothing). For accounts C1 creates, set the `access_level` profile field to
+`Group Access` (see account creation below). Do not use Grant/Revoke on
 directory (LDAP) groups: their membership is managed by the directory and the
 connector does not detect them.
 
-Smart User Groups cannot be granted/revoked (membership is computed from
-criteria, not assignable) — the connector rejects these before calling the
-Jamf API. Site Grant/Revoke is only provisionable for the `user` principal;
+Smart User Groups cannot be granted/revoked: Grant fails with
+`cannot grant membership on smart user group <id> — membership is computed from
+criteria, not assignable` and Revoke with `cannot revoke membership on smart
+user group <id>`. Site Grant/Revoke is only provisionable for the `user` principal;
 `userGroup`/`userAccount`/`group` site membership remains sync-only (single-
 valued/exclusive, not a true membership list). Managed Device `assigned` is
 single-valued — granting it to a new user displaces whichever user was
@@ -112,32 +118,35 @@ Requests per full sync:
 
 Validation adds one request, plus one token request per new process (each Lambda container) and each time the token expires. Most SDK calls make one request; the largest is a `role` grants page of accounts, which reads each one's details (up to 11). A group or user group detail comes back whole, so that read grows with the size of the group. For example, 50,000 users, 1,000 accounts, 50 groups, 200 user groups, 20 sites holding the users and 20,000 devices come to roughly 1,800 requests; sync time is about that count times the instance's API response time.
 
-## Jamf Pro console admin account creation (`userAccount`)
+## Account creation
 
-When `--create-account-resource-type=userAccount`, a created account is
-`Enabled` with `Full Access`, and its `privilege_set` profile field controls
-its access level: `Administrator`, `Auditor` (the default), `Enrollment Only`,
-or `Custom`. A random password is generated and returned once, as plaintext,
-in the provisioning response — the connector does not store it.
+`--create-account-resource-type` (`$BATON_CREATE_ACCOUNT_RESOURCE_TYPE`) picks
+the account type C1 creates: `user` (default, directory users) or
+`userAccount` (Jamf Pro console admins). New accounts are enabled. A
+`userAccount` gets a random password; a `user` has no password.
 
-For `Custom`, set at least one of the following profile fields to a list of
-Jamf privilege names for that category — the connector rejects the request
-otherwise, since a `Custom` account with no privileges at all would have no
-access:
+The login is required (C1 sets it automatically), and so is `access_level` for a `userAccount`. All other profile fields are optional:
 
-- `privileges_jss_objects`
-- `privileges_jss_settings`
-- `privileges_jss_actions`
-- `privileges_recon`
-- `privileges_casper_admin`
-- `privileges_casper_remote`
-- `privileges_casper_imaging`
+| Field | Account type | Values | If empty |
+| :--- | :--- | :--- | :--- |
+| `full_name` | Both | Any text | Not set |
+| `email` | Both | An email address | Not set |
+| `access_level` | `userAccount` | `"Full Access"` or `"Group Access"` | Required |
 
-Conversely, setting any of these fields when `privilege_set` is not `Custom`
-is also rejected — they only apply to `Custom` accounts.
+- `access_level` decides which grants work once the account exists: `Group Access`
+  for an account that gets access from Jamf admin groups (grant the Group
+  entitlement), `Full Access` for an account that gets roles or privileges (grant
+  the Role entitlement).
+- C1 mappings are CEL expressions. To choose `access_level` from what was requested,
+  map it to
+  `requested_entitlement.app_resource_type == "group" ? "Group Access" : "Full Access"`
+  (`app_resource_type` is the requested resource type's name in lowercase). A fixed
+  value keeps its quotes, for example `"Group Access"`.
+- `access_level` is case-sensitive, and a missing or unknown value fails the request
+  before it reaches Jamf.
 
-Privilege names are validated server-side by Jamf, not by this connector — an
-invalid name returns a Jamf API error rather than a local validation error.
+The privileges these need are in [Required Jamf privileges](#required-jamf-privileges).
+If Jamf rejects a request, the error carries Jamf's reason.
 
 # Getting Started
 
@@ -157,13 +166,12 @@ baton resources
 
 ```
 docker run --rm -v $(pwd):/out -e BATON_USERNAME=jamfUsername -e BATON_PASSWORD=jamfPassword -e BATON_INSTANCE_URL=https://jamfProServerUrl.example.com public.ecr.aws/conductorone/baton-jamf:latest -f "/out/sync.c1z"
-docker run --rm -v $(pwd):/out ghcr.io/conductorone/baton:latest -f "/out/sync.c1z" resources
 ```
 
 ## source
 
 ```
-go install github.com/conductorone/baton/cmd/baton@main
+git clone --depth 1 https://github.com/ConductorOne/baton-sdk && (cd baton-sdk && go install ./cmd/baton)
 go install github.com/conductorone/baton-jamf/cmd/baton-jamf@main
 
 BATON_USERNAME=jamfUsername BATON_PASSWORD=jamfPassword BATON_INSTANCE_URL=https://jamfProServerUrl.example.com baton-jamf
@@ -179,9 +187,9 @@ baton resources
 - User Groups
 - Roles
 - Sites
-- Managed Devices — opt-in in C1. Self-hosted runs sync it along with every
-  other type unless `--sync-resource-types`/`$BATON_SYNC_RESOURCE_TYPES`
-  leaves it out (e.g. `user,userAccount,group,userGroup,role,site`).
+- Managed Devices — opt-in in C1, for cloud-hosted and self-hosted connectors
+  alike. A run not connected to C1 syncs it unless `--sync-resource-types`/`$BATON_SYNC_RESOURCE_TYPES` leaves
+  it out (e.g. `user,userAccount,group,userGroup,role,site`).
   Provisioning for devices is only available when `managedDevice` is
   included in the sync.
 
@@ -205,6 +213,7 @@ Usage:
 
 Available Commands:
   capabilities       Get connector capabilities
+  check-update       Check whether a newer stable connector release is available
   completion         Generate the autocompletion script for the specified shell
   config             Get the connector config schema
   health-check       Check the health of a running connector

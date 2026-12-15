@@ -9,6 +9,7 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
 	rs "github.com/conductorone/baton-sdk/pkg/types/resource"
+	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -22,9 +23,9 @@ type userResourceType struct {
 // Account-creation profile field names, shared between the "user" and
 // "userAccount" creation schemas.
 const (
-	profileFieldFullName     = "full_name"
-	profileFieldEmail        = "email"
-	profileFieldPrivilegeSet = "privilege_set"
+	profileFieldFullName    = "full_name"
+	profileFieldEmail       = "email"
+	profileFieldAccessLevel = "access_level"
 )
 
 func (o *userResourceType) ResourceType(_ context.Context) *v2.ResourceType {
@@ -116,8 +117,8 @@ func (o *userResourceType) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOp
 }
 
 // userCreationSchema declares the C1 UI form fields for creating a Jamf
-// directory user. The login/username itself comes from AccountInfo.Login
-// (a first-class field the C1 UI always collects), not from this profile map.
+// directory user. The username comes from AccountInfo.Login, which C1 sets
+// from the user's username or email, not from this profile map.
 func userCreationSchema() *v2.ConnectorAccountCreationSchema {
 	return &v2.ConnectorAccountCreationSchema{
 		FieldMap: map[string]*v2.ConnectorAccountCreationSchema_Field{
@@ -189,15 +190,20 @@ func (o *provisionableUserType) CreateAccount(
 	fullName, _ := profileMap[profileFieldFullName].(string)
 	email, _ := profileMap[profileFieldEmail].(string)
 
-	writeAnnos, err := o.client.CreateUser(ctx, name, fullName, email)
-	alreadyExists := err != nil && jamf.IsAlreadyExistsError(err)
-	if err != nil && !alreadyExists {
-		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: %w", name, err)
+	writeAnnos, createErr := o.client.CreateUser(ctx, name, fullName, email)
+	alreadyExists := createErr != nil && jamf.IsAlreadyExistsError(createErr)
+	if createErr != nil && !alreadyExists {
+		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: %w", name, createErr)
 	}
 
 	// Fetch the user, whether just created or already existing.
 	fetched, annos, err := o.client.GetUserByName(ctx, name)
 	if err != nil {
+		if alreadyExists && jamf.IsNotFoundError(err) {
+			// Jamf also answers 409 for creates it rejects, not only for a taken name.
+			return nil, nil, nil, uhttp.WrapErrors(codes.FailedPrecondition,
+				fmt.Sprintf("jamf-connector: create account %s: Jamf rejected it with 409 Conflict and no user with that name exists", name), createErr)
+		}
 		return nil, nil, nil, fmt.Errorf("jamf-connector: create account %s: fetch failed: %w", name, err)
 	}
 
