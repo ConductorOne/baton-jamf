@@ -28,12 +28,12 @@ const (
 	profileFieldAccessLevel = "access_level"
 )
 
-func (o *userBuilder) ResourceType(_ context.Context) *v2.ResourceType {
-	return o.resourceType
+func (u *userBuilder) ResourceType(_ context.Context) *v2.ResourceType {
+	return u.resourceType
 }
 
 // requireLogin returns AccountInfo.Login, or an error if it's empty. Shared
-// between provisionableUserType.CreateAccount and provisionableUserAccountType.CreateAccount.
+// between provisionableUserBuilder.CreateAccount and provisionableUserAccountBuilder.CreateAccount.
 func requireLogin(accountInfo *v2.AccountInfo) (string, error) {
 	name := accountInfo.GetLogin()
 	if name == "" {
@@ -83,8 +83,8 @@ func userResource(user *client.User, parentResourceID *v2.ResourceId) (*v2.Resou
 	return ret, nil
 }
 
-func (o *userBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
-	users, nextToken, annos, err := o.client.GetProUsers(ctx, attrs.PageToken.Token, client.UsersPageSize)
+func (u *userBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
+	users, nextToken, annos, err := u.client.GetProUsers(ctx, attrs.PageToken.Token, client.UsersPageSize)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: list users: %w", err)
 	}
@@ -99,7 +99,7 @@ func (o *userBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs r
 	}
 
 	// The device Grants resolve each owner from this cache.
-	if o.syncManagedDevices {
+	if u.syncManagedDevices {
 		if err := cacheUserIDs(ctx, attrs.Session, users); err != nil {
 			return nil, nil, fmt.Errorf("baton-jamf: list users: %w", err)
 		}
@@ -108,11 +108,11 @@ func (o *userBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs r
 	return rv, &rs.SyncOpResults{NextPageToken: nextToken, Annotations: annos}, nil
 }
 
-func (o *userBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (u *userBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
-func (o *userBuilder) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+func (u *userBuilder) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
@@ -146,7 +146,7 @@ func userCreationSchema() *v2.ConnectorAccountCreationSchema {
 	}
 }
 
-// provisionableUserType adds account-creation capability on top of
+// provisionableUserBuilder adds account-creation capability on top of
 // userBuilder. It is only constructed — and therefore only satisfies the
 // SDK's AccountManagerLimited interface — when the connector is configured
 // with create-account-resource-type=user (see Connector.userSyncer). Registering
@@ -156,7 +156,7 @@ func userCreationSchema() *v2.ConnectorAccountCreationSchema {
 // config, and getCredentialDetails picks an arbitrary one of the two
 // registered managers' credential options. Only ever registering the
 // currently-active target as an account manager avoids both.
-type provisionableUserType struct {
+type provisionableUserBuilder struct {
 	*userBuilder
 }
 
@@ -164,7 +164,7 @@ type provisionableUserType struct {
 // Delete for the SDK to detect AccountManagerV2. Jamf directory users have no
 // login credential of their own (they're directory metadata, not console
 // logins), so no password option applies.
-func (o *provisionableUserType) CreateAccountCapabilityDetails(_ context.Context) (*v2.CredentialDetailsAccountProvisioning, annotations.Annotations, error) {
+func (p *provisionableUserBuilder) CreateAccountCapabilityDetails(_ context.Context) (*v2.CredentialDetailsAccountProvisioning, annotations.Annotations, error) {
 	return &v2.CredentialDetailsAccountProvisioning{
 		SupportedCredentialOptions: []v2.CapabilityDetailCredentialOption{
 			v2.CapabilityDetailCredentialOption_CAPABILITY_DETAIL_CREDENTIAL_OPTION_NO_PASSWORD,
@@ -174,7 +174,7 @@ func (o *provisionableUserType) CreateAccountCapabilityDetails(_ context.Context
 }
 
 // CreateAccount creates a new Jamf directory user.
-func (o *provisionableUserType) CreateAccount(
+func (p *provisionableUserBuilder) CreateAccount(
 	ctx context.Context,
 	accountInfo *v2.AccountInfo,
 	_ *v2.LocalCredentialOptions,
@@ -190,14 +190,14 @@ func (o *provisionableUserType) CreateAccount(
 	fullName, _ := profileMap[profileFieldFullName].(string)
 	email, _ := profileMap[profileFieldEmail].(string)
 
-	writeAnnos, createErr := o.client.CreateUser(ctx, name, fullName, email)
+	writeAnnos, createErr := p.client.CreateUser(ctx, name, fullName, email)
 	alreadyExists := createErr != nil && client.IsAlreadyExistsError(createErr)
 	if createErr != nil && !alreadyExists {
 		return nil, nil, nil, fmt.Errorf("baton-jamf: create account %s: %w", name, createErr)
 	}
 
 	// Fetch the user, whether just created or already existing.
-	fetched, annos, err := o.client.GetUserByName(ctx, name)
+	fetched, annos, err := p.client.GetUserByName(ctx, name)
 	if err != nil {
 		if alreadyExists && client.IsNotFoundError(err) {
 			// Jamf also answers 409 for creates it rejects, not only for a taken name.
@@ -221,7 +221,7 @@ func (o *provisionableUserType) CreateAccount(
 // Delete removes a Jamf directory user. Not gated by create-account-resource-type —
 // deprovisioning works for both account types regardless of which one is
 // configured for creation.
-func (o *userBuilder) Delete(ctx context.Context, resourceID *v2.ResourceId, _ *v2.ResourceId) (annotations.Annotations, error) {
+func (u *userBuilder) Delete(ctx context.Context, resourceID *v2.ResourceId, _ *v2.ResourceId) (annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
 	id, err := parseResourceID(resourceID.Resource, "baton-jamf: delete user: invalid resource id")
@@ -229,7 +229,7 @@ func (o *userBuilder) Delete(ctx context.Context, resourceID *v2.ResourceId, _ *
 		return nil, err
 	}
 
-	annos, err := o.client.DeleteUser(ctx, id)
+	annos, err := u.client.DeleteUser(ctx, id)
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			return nil, nil
@@ -239,10 +239,10 @@ func (o *userBuilder) Delete(ctx context.Context, resourceID *v2.ResourceId, _ *
 	return annos, nil
 }
 
-func newUserBuilder(client *client.Client, syncManagedDevices bool) *userBuilder {
+func newUserBuilder(jamfClient *client.Client, syncManagedDevices bool) *userBuilder {
 	return &userBuilder{
 		resourceType:       userResourceType,
-		client:             client,
+		client:             jamfClient,
 		syncManagedDevices: syncManagedDevices,
 	}
 }

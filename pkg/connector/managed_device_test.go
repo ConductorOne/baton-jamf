@@ -393,8 +393,8 @@ func jamfDeviceAssignHandlerEmail(t *testing.T, principalUsername, principalEmai
 // when its username changes, so matching it would clear a different, live assignee.
 func TestManagedDeviceRevoke_UsernameDiffersButEmailMatches_NoPatch(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "old.name", "jappleseed@ex.com", "bob", "jappleseed@ex.com", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "old.name", "jappleseed@ex.com", "bob", "jappleseed@ex.com", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -416,8 +416,8 @@ func TestManagedDeviceRevoke_ExternalMatchPrincipal_Patches(t *testing.T) {
 	// ("unused"/"unused@ex.com"): if Revoke incorrectly fell back to
 	// resolvePrincipalUser here, strconv.Atoi("ghost@ex.com") would fail
 	// before that endpoint is ever hit, catching the bug either way.
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "unused", "unused@ex.com", "", "ghost@ex.com", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "unused", "unused@ex.com", "", "ghost@ex.com", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	principal, err := rs.NewResourceID(userResourceType, "ghost@ex.com")
 	if err != nil {
@@ -451,8 +451,8 @@ func TestManagedDeviceRevoke_ExternalMatchPrincipal_Patches(t *testing.T) {
 // that is not a synced user keeps the email grant live, so Revoke clears the device.
 func TestManagedDeviceRevoke_ExternalMatchPrincipal_EmailOnly_DeviceHasUsername_Clears(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "unused", "unused@ex.com", "bob", "ghost@ex.com", &patchBody))
-	d := newManagedDeviceBuilder(client, true)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "unused", "unused@ex.com", "bob", "ghost@ex.com", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, true)
 
 	principal, err := rs.NewResourceID(userResourceType, "ghost@ex.com")
 	if err != nil {
@@ -527,8 +527,8 @@ func TestManagedDeviceRevoke_ExternalMatchPrincipal_EmailOnly_AssigneeNowSyncedU
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var patchBody []byte
-			client := newTestJamfClient(t, jamfDeviceRevokeHandler(t, tc.scenario, &patchBody))
-			d := newManagedDeviceBuilder(client, tc.syncUsers)
+			jamfClient := newTestJamfClient(t, jamfDeviceRevokeHandler(t, tc.scenario, &patchBody))
+			d := newManagedDeviceBuilder(jamfClient, tc.syncUsers)
 
 			principal, err := rs.NewResourceID(userResourceType, "ghost@ex.com")
 			if err != nil {
@@ -568,8 +568,8 @@ func TestManagedDeviceRevoke_ExternalMatchPrincipal_EmailOnly_AssigneeNowSyncedU
 // username, so the other four userAndLocation keys are sent as empty strings.
 func TestManagedDeviceGrant_Computer_PatchesUserAndLocation(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	grants, annos, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "computer:17"))
 	if err != nil {
@@ -594,7 +594,7 @@ func TestManagedDeviceGrant_Computer_PatchesUserAndLocation(t *testing.T) {
 // devices).
 func TestManagedDeviceGrant_Computer_PopulatesFullAssigneeIdentity(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/JSSResource/users/"):
 			w.Header().Set("Content-Type", "application/json")
@@ -619,7 +619,7 @@ func TestManagedDeviceGrant_Computer_PopulatesFullAssigneeIdentity(t *testing.T)
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 	})
-	d := newManagedDeviceBuilder(client, false)
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	_, _, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "computer:17"))
 	if err != nil {
@@ -636,8 +636,8 @@ func TestManagedDeviceGrant_Computer_PopulatesFullAssigneeIdentity(t *testing.T)
 // previously-unassigned device, so no displacement is expected.
 func TestManagedDeviceGrant_Mobile_PatchesLocation(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	grants, annos, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "mobile:3"))
 	if err != nil {
@@ -659,7 +659,7 @@ func TestManagedDeviceGrant_Mobile_PatchesLocation(t *testing.T) {
 func TestManagedDeviceGrant_Mobile_NoUsername_FailedPrecondition(t *testing.T) {
 	// Any request beyond the principal's user-detail lookup (in particular a
 	// PATCH) fails the test via t.Fatalf in the default case below.
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/JSSResource/users/") {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -669,7 +669,7 @@ func TestManagedDeviceGrant_Mobile_NoUsername_FailedPrecondition(t *testing.T) {
 		}
 		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 	})
-	d := newManagedDeviceBuilder(client, false)
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	_, _, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "mobile:3"))
 	if status.Code(err) != codes.FailedPrecondition {
@@ -681,8 +681,8 @@ func TestManagedDeviceGrant_Mobile_NoUsername_FailedPrecondition(t *testing.T) {
 // device equals the principal's: Grant still PATCHes instead of reporting GrantAlreadyExists.
 func TestManagedDeviceGrant_UsernameDiffersButEmailMatches_ProceedsToPatch(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "alice", "alice@ex.com", "bob", "alice@ex.com", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "alice", "alice@ex.com", "bob", "alice@ex.com", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	grants, annos, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "computer:17"))
 	if err != nil {
@@ -706,8 +706,8 @@ func TestManagedDeviceGrant_UsernameDiffersButEmailMatches_ProceedsToPatch(t *te
 // Grant reports GrantAlreadyExists without a PATCH.
 func TestManagedDeviceGrant_EmptyUsernameMatchesViaEmail_AlreadyExists(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "alice", "alice@ex.com", "", "alice@ex.com", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "alice", "alice@ex.com", "", "alice@ex.com", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	grants, annos, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "computer:17"))
 	if err != nil {
@@ -728,7 +728,7 @@ func TestManagedDeviceGrant_EmptyUsernameMatchesViaEmail_AlreadyExists(t *testin
 // of consistent 404 handling: a missing device must surface as codes.NotFound,
 // not a raw wrapped error.
 func TestManagedDeviceGrant_DeviceNotFound_ReturnsNotFound(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/JSSResource/users/"):
 			w.Header().Set("Content-Type", "application/json")
@@ -741,7 +741,7 @@ func TestManagedDeviceGrant_DeviceNotFound_ReturnsNotFound(t *testing.T) {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 	})
-	d := newManagedDeviceBuilder(client, false)
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	_, _, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "computer:17"))
 	if err == nil {
@@ -756,7 +756,7 @@ func TestManagedDeviceGrant_DeviceNotFound_ReturnsNotFound(t *testing.T) {
 // Revoke side of consistent 404 handling: a missing device must be reported
 // as GrantAlreadyRevoked, like group/userGroup/role already do.
 func TestManagedDeviceRevoke_DeviceNotFound_MapsToGrantAlreadyRevoked(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/JSSResource/users/"):
 			w.Header().Set("Content-Type", "application/json")
@@ -769,7 +769,7 @@ func TestManagedDeviceRevoke_DeviceNotFound_MapsToGrantAlreadyRevoked(t *testing
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 	})
-	d := newManagedDeviceBuilder(client, false)
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -787,8 +787,8 @@ func TestManagedDeviceRevoke_DeviceNotFound_MapsToGrantAlreadyRevoked(t *testing
 // re-sending an identical PATCH.
 func TestManagedDeviceGrant_SameAssignee_ReturnsGrantAlreadyExists(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "jappleseed", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "jappleseed", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	grants, annos, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "computer:17"))
 	if err != nil {
@@ -855,8 +855,8 @@ func jamfDeviceRevokeHandler(t *testing.T, sc deviceRevokeScenario, gotPATCHBody
 // key is a no-op, so every key must be sent explicitly.
 func TestManagedDeviceRevoke_ClearsUsername(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandler(t, "jappleseed", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandler(t, "jappleseed", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -878,8 +878,8 @@ func TestManagedDeviceRevoke_ReassignedToDifferentUser_NoPatch(t *testing.T) {
 	// Grant's principal (Jamf user 42) resolves to "jappleseed", but the
 	// device's current live assignee is "someone.else" — reassigned since
 	// the grant being revoked was synced.
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "someone.else", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "someone.else", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -900,8 +900,8 @@ func TestManagedDeviceRevoke_ReassignedToDifferentUser_NoPatch(t *testing.T) {
 // has no assignee at all, so revoking this specific grant is a no-op.
 func TestManagedDeviceRevoke_AlreadyUnassigned_NoPatch(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -927,8 +927,8 @@ func TestManagedDeviceRevoke_MobileDevice_ReassignedToDifferentUser_NoPatch(t *t
 	// Grant's principal (Jamf user 42) resolves to "jappleseed", but the
 	// device's current live assignee is "someone.else" — reassigned since
 	// the grant being revoked was synced.
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "someone.else", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "someone.else", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "mobile:3").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -950,8 +950,8 @@ func TestManagedDeviceRevoke_MobileDevice_ReassignedToDifferentUser_NoPatch(t *t
 // the assignment clear rather than skip it.
 func TestManagedDeviceRevoke_MobileDevice_ClearsUsername(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "jappleseed", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerWithCurrent(t, "jappleseed", "jappleseed", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "mobile:3").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -974,8 +974,8 @@ func TestManagedDeviceRevoke_EmailDoesNotMatch_StillClearsEverything(t *testing.
 	// proceeds, even though the device's current email is some unrelated
 	// admin-set value that does not match the principal's resolved email
 	// (empty, since the mock's /JSSResource/users/ response carries no email).
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "jappleseed", "", "jappleseed", "admin-set@ex.com", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "jappleseed", "", "jappleseed", "admin-set@ex.com", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -999,8 +999,8 @@ func TestManagedDeviceRevoke_EmailDoesNotMatch_StillClearsEverything(t *testing.
 // GetUserDetails, but the same unconditional clear must still apply.
 func TestManagedDeviceRevoke_ExternalMatchPrincipal_EmailDoesNotMatch_StillClearsEverything(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "unused", "unused@ex.com", "ghost", "admin-set@ex.com", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandlerEmail(t, "unused", "unused@ex.com", "ghost", "admin-set@ex.com", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	// Keyed on username, not email: the device's current username ("ghost")
 	// still matches, so matches succeeds and Revoke proceeds, even
@@ -1040,7 +1040,7 @@ func TestManagedDeviceRevoke_ExternalMatchPrincipal_EmailDoesNotMatch_StillClear
 // deviceGrants' own heuristic — instead of handing a non-numeric string to
 // resolvePrincipalUser's strconv.Atoi and failing with InvalidArgument.
 func TestPrincipalIdentityForRevoke_NoAnnotation_FallsBackOnRawIDShape(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("expected no API call for a non-numeric principal id, got %s %s", r.Method, r.URL.Path)
 	})
 
@@ -1049,7 +1049,7 @@ func TestPrincipalIdentityForRevoke_NoAnnotation_FallsBackOnRawIDShape(t *testin
 		t.Fatalf("NewResourceID: %v", err)
 	}
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, emailPrincipal)
-	a, err := principalIdentityForRevoke(context.Background(), client, gr)
+	a, err := principalIdentityForRevoke(context.Background(), jamfClient, gr)
 	if err != nil {
 		t.Fatalf("principalIdentityForRevoke: %v", err)
 	}
@@ -1062,7 +1062,7 @@ func TestPrincipalIdentityForRevoke_NoAnnotation_FallsBackOnRawIDShape(t *testin
 		t.Fatalf("NewResourceID: %v", err)
 	}
 	gr = grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, usernamePrincipal)
-	a, err = principalIdentityForRevoke(context.Background(), client, gr)
+	a, err = principalIdentityForRevoke(context.Background(), jamfClient, gr)
 	if err != nil {
 		t.Fatalf("principalIdentityForRevoke: %v", err)
 	}
@@ -1095,14 +1095,14 @@ func TestManagedDeviceRevoke_NonUserPrincipal_Errors(t *testing.T) {
 // must be treated as already revoked rather than propagating the 404 as a
 // hard error (and, in particular, without ever sending a PATCH).
 func TestManagedDeviceRevoke_PrincipalDeleted_MapsToGrantAlreadyRevoked(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/JSSResource/users/") {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 	})
-	d := newManagedDeviceBuilder(client, false)
+	d := newManagedDeviceBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(deviceEntitlement(t, "computer:17").Resource, assignedEntitlement, userPrincipal(t, 42).Id)
 	annos, err := d.Revoke(context.Background(), gr)
@@ -1116,8 +1116,8 @@ func TestManagedDeviceRevoke_PrincipalDeleted_MapsToGrantAlreadyRevoked(t *testi
 
 func TestManagedDeviceGrant_InvalidResourceID_Errors(t *testing.T) {
 	var patchBody []byte
-	client := newTestJamfClient(t, jamfDeviceAssignHandler(t, "jappleseed", &patchBody))
-	d := newManagedDeviceBuilder(client, false)
+	jamfClient := newTestJamfClient(t, jamfDeviceAssignHandler(t, "jappleseed", &patchBody))
+	d := newManagedDeviceBuilder(jamfClient, false)
 	_, _, err := d.Grant(context.Background(), userPrincipal(t, 42), deviceEntitlement(t, "not-namespaced"))
 	if err == nil {
 		t.Fatal("expected an error for a device resource id without a phase prefix")
@@ -1430,7 +1430,7 @@ func TestManagedDeviceList_WalksEveryPage(t *testing.T) {
 	mobileDevices := []client.MobileDevice{{ID: "1"}}
 	wantIDs = append(wantIDs, "mobile:1")
 
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		page, pageErr := strconv.Atoi(query.Get("page"))
 		pageSize, pageSizeErr := strconv.Atoi(query.Get("page-size"))
@@ -1453,7 +1453,7 @@ func TestManagedDeviceList_WalksEveryPage(t *testing.T) {
 			http.Error(w, "unexpected request", http.StatusNotFound)
 		}
 	})
-	devices := newManagedDeviceBuilder(client, true)
+	devices := newManagedDeviceBuilder(jamfClient, true)
 
 	var listedIDs []string
 	token := ""
@@ -1495,7 +1495,7 @@ func TestDeviceGrants_KeyReusedOnLaterPage_KeepsLowestID(t *testing.T) {
 			"email":    email,
 		})
 	}
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v4/computers-inventory" {
 			w.Header().Set("Content-Type", "application/json")
 			encodeJSON(t, w, client.ComputersInventoryResponse{TotalCount: 1, Results: []client.ComputerInventory{
@@ -1519,7 +1519,7 @@ func TestDeviceGrants_KeyReusedOnLaterPage_KeepsLowestID(t *testing.T) {
 	})
 	store := newMemorySessionStore()
 	ctx := context.Background()
-	userSyncer := newUserBuilder(client, true)
+	userSyncer := newUserBuilder(jamfClient, true)
 	_, results, err := userSyncer.List(ctx, nil, rs.SyncOpAttrs{Session: store})
 	if err != nil {
 		t.Fatalf("user List page 1: %v", err)
@@ -1528,7 +1528,7 @@ func TestDeviceGrants_KeyReusedOnLaterPage_KeepsLowestID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("user List page 2: %v", err)
 	}
-	devices := newManagedDeviceBuilder(client, true)
+	devices := newManagedDeviceBuilder(jamfClient, true)
 
 	grants, _, err := devices.GrantsForResourceType(ctx, managedDeviceResourceType.Id, rs.SyncOpAttrs{Session: store})
 

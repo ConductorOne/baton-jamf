@@ -29,7 +29,7 @@ type userGroupMemberPage struct {
 }
 
 // privilegeCatalog returns the individual privileges Jamf offers, read once per sync.
-func privilegeCatalog(ctx context.Context, store sessions.SessionStore, client *client.Client) ([]string, annotations.Annotations, error) {
+func privilegeCatalog(ctx context.Context, store sessions.SessionStore, jamfClient *client.Client) ([]string, annotations.Annotations, error) {
 	catalog, found, err := session.GetJSON[[]string](ctx, store, privilegeCatalogKey)
 	if err != nil {
 		return nil, nil, err
@@ -38,7 +38,7 @@ func privilegeCatalog(ctx context.Context, store sessions.SessionStore, client *
 		return catalog, nil, nil
 	}
 
-	response, annos, err := client.GetPrivileges(ctx)
+	response, annos, err := jamfClient.GetPrivileges(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -49,8 +49,8 @@ func privilegeCatalog(ctx context.Context, store sessions.SessionStore, client *
 }
 
 // privilegeCatalogSet returns the privilege catalog as a set, for checking an account's or group's privileges.
-func privilegeCatalogSet(ctx context.Context, store sessions.SessionStore, client *client.Client) (map[string]struct{}, annotations.Annotations, error) {
-	privileges, annos, err := privilegeCatalog(ctx, store, client)
+func privilegeCatalogSet(ctx context.Context, store sessions.SessionStore, jamfClient *client.Client) (map[string]struct{}, annotations.Annotations, error) {
+	privileges, annos, err := privilegeCatalog(ctx, store, jamfClient)
 	if err != nil {
 		return nil, nil, err
 	}

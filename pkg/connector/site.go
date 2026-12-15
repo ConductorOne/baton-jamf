@@ -31,8 +31,8 @@ type siteBuilder struct {
 	syncUserAccounts bool
 }
 
-func (g *siteBuilder) ResourceType(_ context.Context) *v2.ResourceType {
-	return g.resourceType
+func (s *siteBuilder) ResourceType(_ context.Context) *v2.ResourceType {
+	return s.resourceType
 }
 
 // siteResource creates a new connector resource for a Jamf site.
@@ -49,8 +49,8 @@ func siteResource(site *client.Site, parentResourceID *v2.ResourceId) (*v2.Resou
 	return ret, nil
 }
 
-func (g *siteBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
-	sites, annos, err := g.client.GetSites(ctx)
+func (s *siteBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
+	sites, annos, err := s.client.GetSites(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: failed to list sites: %w", err)
 	}
@@ -68,11 +68,11 @@ func (g *siteBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs r
 }
 
 // Entitlements is unused: StaticEntitlements declares the member entitlement.
-func (g *siteBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (s *siteBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
-func (g *siteBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (s *siteBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	// Only a user's site membership is multi-valued; for the other principal types
 	// site is single-valued, so provisioning is user-only.
 	return []*v2.Entitlement{
@@ -85,7 +85,7 @@ func (g *siteBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([
 }
 
 // Grants emits the site's members in one phase per synced principal type: users, user groups and admin accounts.
-func (g *siteBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+func (s *siteBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	siteID, err := strconv.Atoi(resource.Id.Resource)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: invalid site id %q: %w", resource.Id.Resource, err)
@@ -97,13 +97,13 @@ func (g *siteBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs r
 	}
 	if bag.Current() == nil {
 		// Each phase grants one principal type, so a type the sync leaves out is not read.
-		if g.syncUserAccounts {
+		if s.syncUserAccounts {
 			bag.Push(pagination.PageState{ResourceTypeID: sitePhaseAdmins})
 		}
-		if g.syncUserGroups {
+		if s.syncUserGroups {
 			bag.Push(pagination.PageState{ResourceTypeID: sitePhaseUserGroup})
 		}
-		if g.syncUsers {
+		if s.syncUsers {
 			bag.Push(pagination.PageState{ResourceTypeID: sitePhaseUser})
 		}
 	}
@@ -117,11 +117,11 @@ func (g *siteBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs r
 	var annos annotations.Annotations
 	switch phase.ResourceTypeID {
 	case sitePhaseUser:
-		grants, nextPage, annos, err = g.siteObjectGrants(ctx, resource, siteID, "User", userResourceType, phase.Token)
+		grants, nextPage, annos, err = s.siteObjectGrants(ctx, resource, siteID, "User", userResourceType, phase.Token)
 	case sitePhaseUserGroup:
-		grants, nextPage, annos, err = g.siteObjectGrants(ctx, resource, siteID, "User Group", userGroupResourceType, phase.Token)
+		grants, nextPage, annos, err = s.siteObjectGrants(ctx, resource, siteID, "User Group", userGroupResourceType, phase.Token)
 	case sitePhaseAdmins:
-		grants, nextPage, annos, err = g.adminGrants(ctx, resource, siteID, phase.Token)
+		grants, nextPage, annos, err = s.adminGrants(ctx, resource, siteID, phase.Token)
 	default:
 		err = fmt.Errorf("unknown phase %q", phase.ResourceTypeID)
 	}
@@ -137,7 +137,7 @@ func (g *siteBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs r
 }
 
 // siteObjectGrants grants the site's objects of objectType on one page.
-func (g *siteBuilder) siteObjectGrants(
+func (s *siteBuilder) siteObjectGrants(
 	ctx context.Context,
 	site *v2.Resource,
 	siteID int,
@@ -145,7 +145,7 @@ func (g *siteBuilder) siteObjectGrants(
 	principalType *v2.ResourceType,
 	page string,
 ) ([]*v2.Grant, string, annotations.Annotations, error) {
-	objects, nextPage, annos, err := g.client.GetSiteObjects(ctx, siteID, objectType, page)
+	objects, nextPage, annos, err := s.client.GetSiteObjects(ctx, siteID, objectType, page)
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -159,8 +159,8 @@ func (g *siteBuilder) siteObjectGrants(
 }
 
 // adminGrants grants the admin accounts assigned to the site on one page. Groups assigned to it come from the group Grants.
-func (g *siteBuilder) adminGrants(ctx context.Context, site *v2.Resource, siteID int, page string) ([]*v2.Grant, string, annotations.Annotations, error) {
-	accounts, nextPage, annos, err := g.client.GetProAccounts(ctx, fmt.Sprintf("siteId==%d", siteID), page, client.AccountsPageSize)
+func (s *siteBuilder) adminGrants(ctx context.Context, site *v2.Resource, siteID int, page string) ([]*v2.Grant, string, annotations.Annotations, error) {
+	accounts, nextPage, annos, err := s.client.GetProAccounts(ctx, fmt.Sprintf("siteId==%d", siteID), page, client.AccountsPageSize)
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -178,7 +178,7 @@ func (g *siteBuilder) adminGrants(ctx context.Context, site *v2.Resource, siteID
 // in-depth: site grants are emitted for four principal types, but only
 // user is genuinely multi-valued/grantable — see the WithGrantableTo note in
 // StaticEntitlements above.
-func (g *siteBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
+func (s *siteBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
 	siteID, userID, err := membershipIDs("grant site member", userResourceType, entitlement.Resource.Id, principal.Id)
@@ -186,7 +186,7 @@ func (g *siteBuilder) Grant(ctx context.Context, principal *v2.Resource, entitle
 		return nil, nil, err
 	}
 
-	user, annos, err := g.client.GetUserDetails(ctx, userID)
+	user, annos, err := s.client.GetUserDetails(ctx, userID)
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			return nil, nil, status.Errorf(codes.NotFound, "baton-jamf: grant site member: user %d not found", userID)
@@ -199,7 +199,7 @@ func (g *siteBuilder) Grant(ctx context.Context, principal *v2.Resource, entitle
 	}
 
 	newSites := append(append(client.UserSites{}, user.Sites...), client.BaseType{ID: siteID})
-	annos, err = g.client.UpdateUserSites(ctx, userID, newSites)
+	annos, err = s.client.UpdateUserSites(ctx, userID, newSites)
 	if err != nil {
 		return nil, nil, membershipWriteError("grant site member", "the user or site", err)
 	}
@@ -209,7 +209,7 @@ func (g *siteBuilder) Grant(ctx context.Context, principal *v2.Resource, entitle
 // Revoke removes gr's principal (a Jamf user) from the <sites> list of the
 // site backing gr's entitlement resource. See Grant for the principal-type
 // guard rationale.
-func (g *siteBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
+func (s *siteBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
 	siteID, userID, err := membershipIDs("revoke site member", userResourceType, gr.Entitlement.Resource.Id, gr.Principal.Id)
@@ -217,7 +217,7 @@ func (g *siteBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Ann
 		return nil, err
 	}
 
-	user, annos, err := g.client.GetUserDetails(ctx, userID)
+	user, annos, err := s.client.GetUserDetails(ctx, userID)
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			// The user has been deleted — a deleted user trivially has no
@@ -241,17 +241,17 @@ func (g *siteBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Ann
 		return annos, nil
 	}
 
-	annos, err = g.client.UpdateUserSites(ctx, userID, remaining)
+	annos, err = s.client.UpdateUserSites(ctx, userID, remaining)
 	if err != nil {
 		return nil, membershipWriteError("revoke site member", "the user or site", err)
 	}
 	return annos, nil
 }
 
-func newSiteBuilder(client *client.Client, syncUsers, syncUserGroups, syncUserAccounts bool) *siteBuilder {
+func newSiteBuilder(jamfClient *client.Client, syncUsers, syncUserGroups, syncUserAccounts bool) *siteBuilder {
 	return &siteBuilder{
 		resourceType:     siteResourceType,
-		client:           client,
+		client:           jamfClient,
 		syncUsers:        syncUsers,
 		syncUserGroups:   syncUserGroups,
 		syncUserAccounts: syncUserAccounts,

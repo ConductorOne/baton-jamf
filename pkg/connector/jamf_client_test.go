@@ -34,9 +34,9 @@ func newTestJamfClient(t *testing.T, handler http.HandlerFunc) *client.Client {
 	if err != nil {
 		t.Fatalf("NewBasicTokenSource: %v", err)
 	}
-	client, err := client.NewClient(wrapper, server.URL, tokenSource)
+	jamfClient, err := client.NewClient(wrapper, server.URL, tokenSource)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-	return client
+	return jamfClient
 }

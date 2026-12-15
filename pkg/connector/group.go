@@ -282,10 +282,10 @@ func (g *groupBuilder) readGroupMembers(ctx context.Context, groupID int) (*clie
 	return &client.Group{BaseType: client.BaseType{ID: groupID, Name: proGroup.Name}, Members: members}, annos, nil
 }
 
-func newGroupBuilder(client *client.Client, syncRoles, syncSites bool) *groupBuilder {
+func newGroupBuilder(jamfClient *client.Client, syncRoles, syncSites bool) *groupBuilder {
 	return &groupBuilder{
 		resourceType: groupResourceType,
-		client:       client,
+		client:       jamfClient,
 		syncRoles:    syncRoles,
 		syncSites:    syncSites,
 	}

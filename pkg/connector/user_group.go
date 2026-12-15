@@ -22,8 +22,8 @@ type userGroupBuilder struct {
 	client       *client.Client
 }
 
-func (g *userGroupBuilder) ResourceType(_ context.Context) *v2.ResourceType {
-	return g.resourceType
+func (ug *userGroupBuilder) ResourceType(_ context.Context) *v2.ResourceType {
+	return ug.resourceType
 }
 
 // userGroupResource creates a new connector resource for a Jamf user group.
@@ -48,8 +48,8 @@ func userGroupResource(group *client.UserGroup, parentResourceID *v2.ResourceId)
 	return ret, nil
 }
 
-func (g *userGroupBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
-	userGroups, annos, err := g.client.GetBaseUserGroups(ctx)
+func (ug *userGroupBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
+	userGroups, annos, err := ug.client.GetBaseUserGroups(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: failed to list user groups: %w", err)
 	}
@@ -67,11 +67,11 @@ func (g *userGroupBuilder) List(ctx context.Context, parentId *v2.ResourceId, at
 }
 
 // Entitlements is unused: StaticEntitlements declares the member entitlement.
-func (g *userGroupBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (ug *userGroupBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
-func (g *userGroupBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (ug *userGroupBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return []*v2.Entitlement{
 		ent.NewAssignmentEntitlement(nil, memberEntitlement,
 			ent.WithDisplayName("Member"),
@@ -81,7 +81,7 @@ func (g *userGroupBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttr
 	}, nil, nil
 }
 
-func (g *userGroupBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+func (ug *userGroupBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	userGroupId, err := strconv.Atoi(resource.Id.Resource)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: invalid user group id %q: %w", resource.Id.Resource, err)
@@ -94,7 +94,7 @@ func (g *userGroupBuilder) Grants(ctx context.Context, resource *v2.Resource, at
 		}
 	}
 
-	members, annos, err := g.memberPage(ctx, attrs.Session, userGroupId, cursor)
+	members, annos, err := ug.memberPage(ctx, attrs.Session, userGroupId, cursor)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: list user group %d grants: %w", userGroupId, err)
 	}
@@ -114,7 +114,7 @@ func (g *userGroupBuilder) Grants(ctx context.Context, resource *v2.Resource, at
 
 // memberPage returns the grants page of the user group's members after cursor, a user id. Classic returns every
 // member at once, so a read from Jamf stores the later pages by cursor; a page missing from the store is read again.
-func (g *userGroupBuilder) memberPage(ctx context.Context, store sessions.SessionStore, userGroupId, cursor int) (userGroupMemberPage, annotations.Annotations, error) {
+func (ug *userGroupBuilder) memberPage(ctx context.Context, store sessions.SessionStore, userGroupId, cursor int) (userGroupMemberPage, annotations.Annotations, error) {
 	if cursor > 0 {
 		stored, found, err := cachedUserGroupMemberPage(ctx, store, userGroupId, cursor)
 		if err != nil {
@@ -125,7 +125,7 @@ func (g *userGroupBuilder) memberPage(ctx context.Context, store sessions.Sessio
 		}
 	}
 
-	group, annos, err := g.client.GetUserGroupDetails(ctx, userGroupId)
+	group, annos, err := ug.client.GetUserGroupDetails(ctx, userGroupId)
 	if err != nil {
 		return userGroupMemberPage{}, nil, err
 	}
@@ -168,7 +168,7 @@ func isUserGroupMember(users []client.User, userID int) bool {
 // Grant adds principal (a Jamf user) to the static user group backing
 // entitlement's resource. Smart groups are rejected — their membership is
 // computed from criteria, not assignable.
-func (g *userGroupBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
+func (ug *userGroupBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
 	groupID, userID, err := membershipIDs("grant user group member", userResourceType, entitlement.Resource.Id, principal.Id)
@@ -176,7 +176,7 @@ func (g *userGroupBuilder) Grant(ctx context.Context, principal *v2.Resource, en
 		return nil, nil, err
 	}
 
-	group, annos, err := g.client.GetUserGroupDetails(ctx, groupID)
+	group, annos, err := ug.client.GetUserGroupDetails(ctx, groupID)
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			return nil, nil, status.Errorf(codes.NotFound, "baton-jamf: grant user group member: group %d not found", groupID)
@@ -191,7 +191,7 @@ func (g *userGroupBuilder) Grant(ctx context.Context, principal *v2.Resource, en
 		return []*v2.Grant{grant.NewGrant(entitlement.Resource, memberEntitlement, principal.Id)}, annos, nil
 	}
 
-	annos, err = g.client.AddUserGroupMembers(ctx, groupID, []int{userID})
+	annos, err = ug.client.AddUserGroupMembers(ctx, groupID, []int{userID})
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			return nil, nil, status.Errorf(codes.NotFound, "baton-jamf: grant user group member: group %d not found", groupID)
@@ -205,7 +205,7 @@ func (g *userGroupBuilder) Grant(ctx context.Context, principal *v2.Resource, en
 // Revoke removes gr's principal (a Jamf user) from the static user group
 // backing gr's entitlement resource. Smart groups are rejected, same as
 // Grant.
-func (g *userGroupBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
+func (ug *userGroupBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
 	groupID, userID, err := membershipIDs("revoke user group member", userResourceType, gr.Entitlement.Resource.Id, gr.Principal.Id)
@@ -213,7 +213,7 @@ func (g *userGroupBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotation
 		return nil, err
 	}
 
-	group, annos, err := g.client.GetUserGroupDetails(ctx, groupID)
+	group, annos, err := ug.client.GetUserGroupDetails(ctx, groupID)
 	if err != nil {
 		// A 404 here means the group itself has been deleted. A deleted
 		// group trivially has no membership left to revoke.
@@ -230,7 +230,7 @@ func (g *userGroupBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotation
 		return annos, nil
 	}
 
-	writeAnnos, err := g.client.RemoveUserGroupMembers(ctx, groupID, []int{userID})
+	writeAnnos, err := ug.client.RemoveUserGroupMembers(ctx, groupID, []int{userID})
 	if err != nil {
 		// A 404 here means the group was deleted between the GET and this
 		// PUT — same as the GET 404 case above.
@@ -243,9 +243,9 @@ func (g *userGroupBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotation
 	return writeAnnos, nil
 }
 
-func newUserGroupBuilder(client *client.Client) *userGroupBuilder {
+func newUserGroupBuilder(jamfClient *client.Client) *userGroupBuilder {
 	return &userGroupBuilder{
 		resourceType: userGroupResourceType,
-		client:       client,
+		client:       jamfClient,
 	}
 }

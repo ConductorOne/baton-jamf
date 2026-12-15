@@ -133,24 +133,24 @@ func (c *Connector) accountCreationSchema() *v2.ConnectorAccountCreationSchema {
 
 // userSyncer returns the "user" resource syncer, wrapped with account-creation
 // capability only when create-account-resource-type targets "user". See
-// provisionableUserType for why only ever registering one target as an
+// provisionableUserBuilder for why only ever registering one target as an
 // AccountManagerV2 matters.
 func (c *Connector) userSyncer() connectorbuilder.ResourceSyncerV2 {
 	base := newUserBuilder(c.client, c.syncManagedDevices)
 	if c.userProvisioningActive() {
-		return &provisionableUserType{base}
+		return &provisionableUserBuilder{base}
 	}
 	return base
 }
 
 // userAccountSyncer returns the "userAccount" resource syncer, wrapped with
 // account-creation capability only when create-account-resource-type targets
-// "userAccount". See provisionableUserType for why only ever registering one
+// "userAccount". See provisionableUserBuilder for why only ever registering one
 // target as an AccountManagerV2 matters.
 func (c *Connector) userAccountSyncer() connectorbuilder.ResourceSyncerV2 {
 	base := newUserAccountBuilder(c.client)
 	if c.userAccountProvisioningActive() {
-		return &provisionableUserAccountType{base}
+		return &provisionableUserAccountBuilder{base}
 	}
 	return base
 }

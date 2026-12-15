@@ -97,8 +97,8 @@ func jamfUserGroupStatefulHandler(t *testing.T, isSmart bool, putStatus int, mem
 
 func TestUserGroupGrant_StaticGroup_Succeeds(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	grants, annos, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err != nil {
@@ -117,8 +117,8 @@ func TestUserGroupGrant_StaticGroup_Succeeds(t *testing.T) {
 
 func TestUserGroupGrant_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	_, _, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -134,8 +134,8 @@ func TestUserGroupGrant_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 
 func TestUserGroupRevoke_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	_, err := g.Revoke(context.Background(), gr)
@@ -152,8 +152,8 @@ func TestUserGroupRevoke_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 
 func TestUserGroupRevoke_StaticGroup_Succeeds(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusOK, []int{1938}, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusOK, []int{1938}, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -174,8 +174,8 @@ func TestUserGroupRevoke_StaticGroup_Succeeds(t *testing.T) {
 // without ever issuing the PUT.
 func TestUserGroupRevoke_NotAMember_MapsToGrantAlreadyRevokedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -195,8 +195,8 @@ func TestUserGroupRevoke_NotAMember_MapsToGrantAlreadyRevokedWithoutCallingAPI(t
 // surfaces the 409 as FailedPrecondition instead of assuming success.
 func TestUserGroupRevoke_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	_, err := g.Revoke(context.Background(), gr)
@@ -217,8 +217,8 @@ func TestUserGroupRevoke_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 // ever issuing the PUT.
 func TestUserGroupGrant_AlreadyMember_MapsToGrantAlreadyExistsWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	grants, annos, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err != nil {
@@ -242,8 +242,8 @@ func TestUserGroupGrant_AlreadyMember_MapsToGrantAlreadyExistsWithoutCallingAPI(
 // FailedPrecondition instead of AlreadyExists or success.
 func TestUserGroupGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	grants, annos, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -265,8 +265,8 @@ func TestUserGroupGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 
 func TestUserGroupGrant_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	_, _, err := g.Grant(context.Background(), userGroupPrincipal(t, 7), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -279,8 +279,8 @@ func TestUserGroupGrant_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T)
 
 func TestUserGroupRevoke_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusOK, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusOK, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userGroupPrincipal(t, 7).Id)
 	_, err := g.Revoke(context.Background(), gr)
@@ -296,10 +296,10 @@ func TestUserGroupRevoke_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T
 // pre-write GET 404 path: the group backing the grant was deleted, so
 // GetUserGroupDetails 404s before RemoveUserGroupMembers is ever called.
 func TestUserGroupRevoke_DeletedGroup_MapsToGrantAlreadyRevoked(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	g := newUserGroupBuilder(client)
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -315,10 +315,10 @@ func TestUserGroupRevoke_DeletedGroup_MapsToGrantAlreadyRevoked(t *testing.T) {
 // GET 404 path on Grant: the group backing the entitlement was deleted, so
 // GetUserGroupDetails 404s before AddUserGroupMembers is ever called.
 func TestUserGroupGrant_DeletedGroup_ReturnsNotFound(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	g := newUserGroupBuilder(client)
+	g := newUserGroupBuilder(jamfClient)
 
 	_, _, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -374,8 +374,8 @@ func jamfUserGroupFlippingHandler(t *testing.T, putCalled *int) http.HandlerFunc
 // succeeded again.
 func TestUserGroupGrant_SecondCall_SeesServerSideIsSmartChange(t *testing.T) {
 	var putCalled int
-	client := newTestJamfClient(t, jamfUserGroupFlippingHandler(t, &putCalled))
-	g := newUserGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupFlippingHandler(t, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	if _, _, err := g.Grant(context.Background(), userPrincipal(t, 42), userGroupEntitlement(t, 5)); err != nil {
 		t.Fatalf("first Grant: %v", err)

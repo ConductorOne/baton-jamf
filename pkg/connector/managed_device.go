@@ -88,11 +88,11 @@ type managedDeviceBuilder struct {
 
 var _ connectorbuilder.TypeScopedGrantsSyncer = (*managedDeviceBuilder)(nil)
 
-func (d *managedDeviceBuilder) ResourceType(_ context.Context) *v2.ResourceType {
-	return d.resourceType
+func (md *managedDeviceBuilder) ResourceType(_ context.Context) *v2.ResourceType {
+	return md.resourceType
 }
 
-func (d *managedDeviceBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
+func (md *managedDeviceBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs rs.SyncOpAttrs) ([]*v2.Resource, *rs.SyncOpResults, error) {
 	bag := &pagination.Bag{}
 	if err := bag.Unmarshal(attrs.PageToken.Token); err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: parse device page token: %w", err)
@@ -108,7 +108,7 @@ func (d *managedDeviceBuilder) List(ctx context.Context, parentId *v2.ResourceId
 	var annos annotations.Annotations
 	switch phase.ResourceTypeID {
 	case devicePhaseComputer:
-		computers, next, pageAnnos, err := d.client.GetComputersInventory(ctx, phase.Token, devicePageSize, client.ComputerInventorySections)
+		computers, next, pageAnnos, err := md.client.GetComputersInventory(ctx, phase.Token, devicePageSize, client.ComputerInventorySections)
 		if err != nil {
 			return nil, nil, fmt.Errorf("baton-jamf: list computers: %w", err)
 		}
@@ -122,7 +122,7 @@ func (d *managedDeviceBuilder) List(ctx context.Context, parentId *v2.ResourceId
 		nextPage, annos = next, pageAnnos
 
 	case devicePhaseMobile:
-		devices, next, pageAnnos, err := d.client.GetMobileDevices(ctx, phase.Token, devicePageSize)
+		devices, next, pageAnnos, err := md.client.GetMobileDevices(ctx, phase.Token, devicePageSize)
 		if err != nil {
 			return nil, nil, fmt.Errorf("baton-jamf: list mobile devices: %w", err)
 		}
@@ -147,12 +147,12 @@ func (d *managedDeviceBuilder) List(ctx context.Context, parentId *v2.ResourceId
 }
 
 // Entitlements is unused: StaticEntitlements declares the assigned entitlement.
-func (d *managedDeviceBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (md *managedDeviceBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
 // StaticEntitlements declares the assigned entitlement on every device, so an unassigned device can be granted one too.
-func (d *managedDeviceBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
+func (md *managedDeviceBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) ([]*v2.Entitlement, *rs.SyncOpResults, error) {
 	return []*v2.Entitlement{
 		ent.NewAssignmentEntitlement(nil, assignedEntitlement,
 			ent.WithGrantableTo(userResourceType),
@@ -163,13 +163,13 @@ func (d *managedDeviceBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOp
 }
 
 // Grants is unused: GrantsForResourceType emits the assigned grants.
-func (d *managedDeviceBuilder) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+func (md *managedDeviceBuilder) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
 // GrantsForResourceType walks the devices again, computers with only their assignee section, 1000 devices per page,
 // and resolves each page's assignees with one GetManyJSON (the SDK sends 100 keys per request).
-func (d *managedDeviceBuilder) GrantsForResourceType(ctx context.Context, _ string, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+func (md *managedDeviceBuilder) GrantsForResourceType(ctx context.Context, _ string, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	bag := &pagination.Bag{}
 	if err := bag.Unmarshal(attrs.PageToken.Token); err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: parse device grants page token: %w", err)
@@ -185,7 +185,7 @@ func (d *managedDeviceBuilder) GrantsForResourceType(ctx context.Context, _ stri
 	var annos annotations.Annotations
 	switch phase.ResourceTypeID {
 	case devicePhaseComputer:
-		computers, next, pageAnnos, err := d.client.GetComputersInventory(ctx, phase.Token, deviceGrantsPageSize, client.ComputerAssigneeSections)
+		computers, next, pageAnnos, err := md.client.GetComputersInventory(ctx, phase.Token, deviceGrantsPageSize, client.ComputerAssigneeSections)
 		if err != nil {
 			return nil, nil, fmt.Errorf("baton-jamf: list computer owners: %w", err)
 		}
@@ -200,7 +200,7 @@ func (d *managedDeviceBuilder) GrantsForResourceType(ctx context.Context, _ stri
 		nextPage, annos = next, pageAnnos
 
 	case devicePhaseMobile:
-		devices, next, pageAnnos, err := d.client.GetMobileDevices(ctx, phase.Token, deviceGrantsPageSize)
+		devices, next, pageAnnos, err := md.client.GetMobileDevices(ctx, phase.Token, deviceGrantsPageSize)
 		if err != nil {
 			return nil, nil, fmt.Errorf("baton-jamf: list mobile device owners: %w", err)
 		}
@@ -214,7 +214,7 @@ func (d *managedDeviceBuilder) GrantsForResourceType(ctx context.Context, _ stri
 		return nil, nil, fmt.Errorf("baton-jamf: unknown device phase %q", phase.ResourceTypeID)
 	}
 
-	grants, err := d.ownerGrants(ctx, attrs.Session, owners)
+	grants, err := md.ownerGrants(ctx, attrs.Session, owners)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: grant devices to their owners: %w", err)
 	}
@@ -227,9 +227,9 @@ func (d *managedDeviceBuilder) GrantsForResourceType(ctx context.Context, _ stri
 }
 
 // ownerGrants grants each device to its owner, resolving the owners to synced users with one GetManyJSON.
-func (d *managedDeviceBuilder) ownerGrants(ctx context.Context, store sessions.SessionStore, owners map[string]assignee) ([]*v2.Grant, error) {
+func (md *managedDeviceBuilder) ownerGrants(ctx context.Context, store sessions.SessionStore, owners map[string]assignee) ([]*v2.Grant, error) {
 	var userIndex map[string]*v2.ResourceId
-	if d.syncUsers {
+	if md.syncUsers {
 		lookupKeys := make([]string, 0, len(owners)*2)
 		for _, owner := range owners {
 			lookupKeys = append(lookupKeys, assigneeLookupKeys(owner)...)
@@ -259,14 +259,14 @@ func (d *managedDeviceBuilder) ownerGrants(ctx context.Context, store sessions.S
 // backing entitlement's resource. If principal is already the current
 // assignee it is a no-op reported as GrantAlreadyExists, without a PATCH.
 // A different current assignee is overwritten; that user's grant drops on the next sync.
-func (d *managedDeviceBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
+func (md *managedDeviceBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
 	if err := requirePrincipalType(principal.Id.ResourceType, userResourceType, "device assignment", "granted to users"); err != nil {
 		return nil, nil, err
 	}
 
-	newAssignee, err := resolvePrincipalUser(ctx, d.client, principal)
+	newAssignee, err := resolvePrincipalUser(ctx, md.client, principal)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: grant device assigned: resolve principal identity: %w", err)
 	}
@@ -274,7 +274,7 @@ func (d *managedDeviceBuilder) Grant(ctx context.Context, principal *v2.Resource
 		return nil, nil, status.Errorf(codes.FailedPrecondition, "baton-jamf: jamf user %s has no username", principal.Id.Resource)
 	}
 
-	current, annos, err := d.currentAssignedUser(ctx, entitlement.Resource)
+	current, annos, err := md.currentAssignedUser(ctx, entitlement.Resource)
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			return nil, nil, status.Errorf(codes.NotFound, "baton-jamf: grant device assigned: device %q not found", entitlement.Resource.Id.Resource)
@@ -291,7 +291,7 @@ func (d *managedDeviceBuilder) Grant(ctx context.Context, principal *v2.Resource
 		return []*v2.Grant{newGrant}, annos, nil
 	}
 
-	annos, err = d.setAssignedUser(ctx, entitlement.Resource, newAssignee)
+	annos, err = md.setAssignedUser(ctx, entitlement.Resource, newAssignee)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: grant device assigned: %w", err)
 	}
@@ -301,14 +301,14 @@ func (d *managedDeviceBuilder) Grant(ctx context.Context, principal *v2.Resource
 
 // Revoke clears the device's assignee only while it matches the grant's principal (see matches). If the device
 // was reassigned or unassigned since the grant was synced, the grant is already gone and the live assignment is left alone.
-func (d *managedDeviceBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
+func (md *managedDeviceBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
 	if err := requirePrincipalType(gr.Principal.Id.ResourceType, userResourceType, "device assignment", "revoked for users"); err != nil {
 		return nil, err
 	}
 
-	principal, err := principalIdentityForRevoke(ctx, d.client, gr)
+	principal, err := principalIdentityForRevoke(ctx, md.client, gr)
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			// The principal (a Jamf user) has been deleted since this grant was
@@ -319,7 +319,7 @@ func (d *managedDeviceBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annota
 		return nil, fmt.Errorf("baton-jamf: revoke device assigned: resolve principal identity: %w", err)
 	}
 
-	current, annos, err := d.currentAssignedUser(ctx, gr.Entitlement.Resource)
+	current, annos, err := md.currentAssignedUser(ctx, gr.Entitlement.Resource)
 	if err != nil {
 		if client.IsNotFoundError(err) {
 			// The device itself has been deleted — nothing left to revoke.
@@ -339,7 +339,7 @@ func (d *managedDeviceBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annota
 
 	// Jamf never refreshes a computer's email, so once the device's username is a synced user the email grant is stale.
 	if strings.TrimSpace(principal.username) == "" && strings.TrimSpace(current.username) != "" {
-		index, err := d.syncedUserIndex(ctx, current)
+		index, err := md.syncedUserIndex(ctx, current)
 		if err != nil {
 			return nil, fmt.Errorf("baton-jamf: revoke device assigned: resolve current assignee: %w", err)
 		}
@@ -357,7 +357,7 @@ func (d *managedDeviceBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annota
 	// the same way via location.username alone (see
 	// SetMobileDeviceAssignedUser): Jamf drops the auto-populated fields
 	// together with it.
-	annos, err = d.setAssignedUser(ctx, gr.Entitlement.Resource, assignee{})
+	annos, err = md.setAssignedUser(ctx, gr.Entitlement.Resource, assignee{})
 	if err != nil {
 		return nil, fmt.Errorf("baton-jamf: revoke device assigned: %w", err)
 	}
@@ -369,14 +369,14 @@ func (d *managedDeviceBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annota
 // id at List() time. A computer's userAndLocation is written with every
 // field of a; mobile devices only send a.username (Jamf auto-populates the
 // rest, see SetMobileDeviceAssignedUser). The zero assignee clears the device.
-func (d *managedDeviceBuilder) setAssignedUser(ctx context.Context, resource *v2.Resource, a assignee) (annotations.Annotations, error) {
+func (md *managedDeviceBuilder) setAssignedUser(ctx context.Context, resource *v2.Resource, a assignee) (annotations.Annotations, error) {
 	phase, id, err := parseDeviceObjectID(resource.Id.Resource)
 	if err != nil {
 		return nil, err
 	}
 
 	if phase == devicePhaseComputer {
-		return d.client.SetComputerAssignedUser(ctx, id, client.ComputerAssignedUserFields{
+		return md.client.SetComputerAssignedUser(ctx, id, client.ComputerAssignedUserFields{
 			Username: a.username,
 			Realname: a.realname,
 			Email:    a.email,
@@ -384,7 +384,7 @@ func (d *managedDeviceBuilder) setAssignedUser(ctx context.Context, resource *v2
 			Phone:    a.phone,
 		})
 	}
-	return d.client.SetMobileDeviceAssignedUser(ctx, id, a.username)
+	return md.client.SetMobileDeviceAssignedUser(ctx, id, a.username)
 }
 
 // currentAssignedUser fetches the device's CURRENT assignee directly from
@@ -393,14 +393,14 @@ func (d *managedDeviceBuilder) setAssignedUser(ctx context.Context, resource *v2
 // into the resource id. Returns the zero assignee when the device is
 // currently unassigned; email is always "" for mobile devices, since the
 // mobile-device detail endpoint this uses exposes no email field.
-func (d *managedDeviceBuilder) currentAssignedUser(ctx context.Context, resource *v2.Resource) (assignee, annotations.Annotations, error) {
+func (md *managedDeviceBuilder) currentAssignedUser(ctx context.Context, resource *v2.Resource) (assignee, annotations.Annotations, error) {
 	phase, id, err := parseDeviceObjectID(resource.Id.Resource)
 	if err != nil {
 		return assignee{}, nil, err
 	}
 
 	if phase == devicePhaseComputer {
-		detail, annos, err := d.client.GetComputerInventoryDetail(ctx, id)
+		detail, annos, err := md.client.GetComputerInventoryDetail(ctx, id)
 		if err != nil {
 			return assignee{}, nil, err
 		}
@@ -410,7 +410,7 @@ func (d *managedDeviceBuilder) currentAssignedUser(ctx context.Context, resource
 		return assignee{username: detail.UserAndLocation.Username, email: detail.UserAndLocation.EmailAddr()}, annos, nil
 	}
 
-	detail, annos, err := d.client.GetMobileDeviceDetail(ctx, id)
+	detail, annos, err := md.client.GetMobileDeviceDetail(ctx, id)
 	if err != nil {
 		return assignee{}, nil, err
 	}
@@ -434,14 +434,14 @@ func parseDeviceObjectID(objectID string) (string, string, error) {
 
 // resolvePrincipalUser resolves a numeric-Jamf-user-id "user" principal's
 // ResourceId to the assignee read from the Jamf user record.
-func resolvePrincipalUser(ctx context.Context, client *client.Client, principal *v2.Resource) (assignee, error) {
+func resolvePrincipalUser(ctx context.Context, jamfClient *client.Client, principal *v2.Resource) (assignee, error) {
 	userID, err := parseResourceID(principal.Id.Resource, "invalid user id")
 	if err != nil {
 		return assignee{}, err
 	}
 
 	// Grant and Revoke return the device calls' annotations, not this read's.
-	user, _, err := client.GetUserDetails(ctx, userID)
+	user, _, err := jamfClient.GetUserDetails(ctx, userID)
 	if err != nil {
 		return assignee{}, err
 	}
@@ -479,12 +479,12 @@ func assigneePrincipal(idx map[string]*v2.ResourceId, a assignee) (*v2.ResourceI
 }
 
 // syncedUserIndex resolves owner the way sync does: nil without a user sync, else the Jamf users matching its username or email.
-func (d *managedDeviceBuilder) syncedUserIndex(ctx context.Context, owner assignee) (map[string]*v2.ResourceId, error) {
-	if !d.syncUsers {
+func (md *managedDeviceBuilder) syncedUserIndex(ctx context.Context, owner assignee) (map[string]*v2.ResourceId, error) {
+	if !md.syncUsers {
 		return nil, nil
 	}
 	// Revoke has no session store, so ask Jamf. This read's annotations are dropped: Revoke returns the write's.
-	users, _, err := d.client.GetProUsersByUsernameOrEmail(ctx, assigneeLookupKeys(owner))
+	users, _, err := md.client.GetProUsersByUsernameOrEmail(ctx, assigneeLookupKeys(owner))
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +497,7 @@ func (d *managedDeviceBuilder) syncedUserIndex(ctx context.Context, owner assign
 // ExternalResourceMatch annotation — or, lacking that annotation, the raw id
 // string itself, read as an email if it contains "@" and a username
 // otherwise.
-func principalIdentityForRevoke(ctx context.Context, client *client.Client, gr *v2.Grant) (assignee, error) {
+func principalIdentityForRevoke(ctx context.Context, jamfClient *client.Client, gr *v2.Grant) (assignee, error) {
 	match := &v2.ExternalResourceMatch{}
 	grantAnnos := annotations.Annotations(gr.GetAnnotations())
 	ok, err := grantAnnos.Pick(match)
@@ -523,13 +523,13 @@ func principalIdentityForRevoke(ctx context.Context, client *client.Client, gr *
 		return assignee{username: value}, nil
 	}
 
-	return resolvePrincipalUser(ctx, client, gr.Principal)
+	return resolvePrincipalUser(ctx, jamfClient, gr.Principal)
 }
 
-func newManagedDeviceBuilder(client *client.Client, syncUsers bool) *managedDeviceBuilder {
+func newManagedDeviceBuilder(jamfClient *client.Client, syncUsers bool) *managedDeviceBuilder {
 	return &managedDeviceBuilder{
 		resourceType: managedDeviceResourceType,
-		client:       client,
+		client:       jamfClient,
 		syncUsers:    syncUsers,
 	}
 }

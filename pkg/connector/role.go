@@ -27,8 +27,8 @@ type roleBuilder struct {
 
 var _ connectorbuilder.TypeScopedGrantsSyncer = (*roleBuilder)(nil)
 
-func (o *roleBuilder) ResourceType(_ context.Context) *v2.ResourceType {
-	return o.resourceType
+func (r *roleBuilder) ResourceType(_ context.Context) *v2.ResourceType {
+	return r.resourceType
 }
 
 // privilegeSets are the built-in sets; privilegeSetCustom is deliberately
@@ -72,7 +72,7 @@ func roleResource(ctx context.Context, role string, parentResourceID *v2.Resourc
 	return ret, nil
 }
 
-func (o *roleBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs resource.SyncOpAttrs) ([]*v2.Resource, *resource.SyncOpResults, error) {
+func (r *roleBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs resource.SyncOpAttrs) ([]*v2.Resource, *resource.SyncOpResults, error) {
 	var rv []*v2.Resource
 	for _, privilegeSet := range privilegeSets {
 		rr, err := roleResource(ctx, privilegeSet, parentId)
@@ -83,7 +83,7 @@ func (o *roleBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs r
 	}
 
 	// Also stores the catalog the grants read, so Jamf is asked once per sync.
-	privileges, annos, err := privilegeCatalog(ctx, attrs.Session, o.client)
+	privileges, annos, err := privilegeCatalog(ctx, attrs.Session, r.client)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: list privileges: %w", err)
 	}
@@ -100,12 +100,12 @@ func (o *roleBuilder) List(ctx context.Context, parentId *v2.ResourceId, attrs r
 }
 
 // Entitlements is unused: StaticEntitlements declares the member entitlement.
-func (o *roleBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ resource.SyncOpAttrs) ([]*v2.Entitlement, *resource.SyncOpResults, error) {
+func (r *roleBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ resource.SyncOpAttrs) ([]*v2.Entitlement, *resource.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
 // Grantable to both even where Jamf refuses the grant, so Grant answers with an actionable error.
-func (o *roleBuilder) StaticEntitlements(_ context.Context, _ resource.SyncOpAttrs) ([]*v2.Entitlement, *resource.SyncOpResults, error) {
+func (r *roleBuilder) StaticEntitlements(_ context.Context, _ resource.SyncOpAttrs) ([]*v2.Entitlement, *resource.SyncOpResults, error) {
 	return []*v2.Entitlement{
 		ent.NewPermissionEntitlement(nil, memberEntitlement,
 			ent.WithDisplayName("Member"),
@@ -115,7 +115,7 @@ func (o *roleBuilder) StaticEntitlements(_ context.Context, _ resource.SyncOpAtt
 }
 
 // Grants is unused: GrantsForResourceType emits the accounts' role grants; the group Grants emits the groups'.
-func (o *roleBuilder) Grants(_ context.Context, _ *v2.Resource, _ resource.SyncOpAttrs) ([]*v2.Grant, *resource.SyncOpResults, error) {
+func (r *roleBuilder) Grants(_ context.Context, _ *v2.Resource, _ resource.SyncOpAttrs) ([]*v2.Grant, *resource.SyncOpResults, error) {
 	return nil, nil, nil
 }
 
@@ -125,18 +125,18 @@ const accountRolesPageSize = 10
 
 // GrantsForResourceType grants each account on the page its built-in privilege set and the individual privileges it
 // holds. Groups' role grants come from the group Grants.
-func (o *roleBuilder) GrantsForResourceType(ctx context.Context, _ string, attrs resource.SyncOpAttrs) ([]*v2.Grant, *resource.SyncOpResults, error) {
+func (r *roleBuilder) GrantsForResourceType(ctx context.Context, _ string, attrs resource.SyncOpAttrs) ([]*v2.Grant, *resource.SyncOpResults, error) {
 	// Role grants only name accounts.
-	if !o.syncUserAccounts {
+	if !r.syncUserAccounts {
 		return nil, nil, nil
 	}
 
 	// The accounts and detail reads below supply the annotations.
-	catalog, _, err := privilegeCatalogSet(ctx, attrs.Session, o.client)
+	catalog, _, err := privilegeCatalogSet(ctx, attrs.Session, r.client)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: list role grants: %w", err)
 	}
-	accounts, nextPage, annos, err := o.client.GetProAccounts(ctx, "", attrs.PageToken.Token, accountRolesPageSize)
+	accounts, nextPage, annos, err := r.client.GetProAccounts(ctx, "", attrs.PageToken.Token, accountRolesPageSize)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: list role grants: %w", err)
 	}
@@ -144,7 +144,7 @@ func (o *roleBuilder) GrantsForResourceType(ctx context.Context, _ string, attrs
 	var grants []*v2.Grant
 	for _, account := range accounts {
 		// The accounts list has no privileges; only the account detail does.
-		detail, detailAnnos, err := o.client.GetUserAccountDetails(ctx, account.ID)
+		detail, detailAnnos, err := r.client.GetUserAccountDetails(ctx, account.ID)
 		if client.IsNotFoundError(err) {
 			ctxzap.Extract(ctx).Debug("baton-jamf: account deleted since it was listed; skipping its privileges",
 				zap.Int("account_id", account.ID))
@@ -222,14 +222,14 @@ func (p *rolePrincipal) requireDirectPrivileges(verb string) error {
 
 // getRolePrincipal reads the account/group backing rid. Client errors are
 // returned unwrapped so callers can check client.IsNotFoundError.
-func (o *roleBuilder) getRolePrincipal(ctx context.Context, rid *v2.ResourceId) (*rolePrincipal, annotations.Annotations, error) {
+func (r *roleBuilder) getRolePrincipal(ctx context.Context, rid *v2.ResourceId) (*rolePrincipal, annotations.Annotations, error) {
 	id, err := rolePrincipalID(rid)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	if rid.ResourceType == userAccountResourceType.Id {
-		account, annos, err := o.client.GetUserAccountDetails(ctx, id)
+		account, annos, err := r.client.GetUserAccountDetails(ctx, id)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -243,7 +243,7 @@ func (o *roleBuilder) getRolePrincipal(ctx context.Context, rid *v2.ResourceId) 
 		}, annos, nil
 	}
 
-	group, annos, err := o.client.GetGroupDetails(ctx, id)
+	group, annos, err := r.client.GetGroupDetails(ctx, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -259,21 +259,21 @@ func (o *roleBuilder) getRolePrincipal(ctx context.Context, rid *v2.ResourceId) 
 // updateRolePrincipal sends the minimal privilege-only PUT for p. A nil
 // privileges omits the <privileges> element entirely; a non-nil pointer — even
 // to an all-empty Privileges — forces an explicit element.
-func (o *roleBuilder) updateRolePrincipal(ctx context.Context, p *rolePrincipal, privilegeSet string, privileges *client.Privileges) (annotations.Annotations, error) {
+func (r *roleBuilder) updateRolePrincipal(ctx context.Context, p *rolePrincipal, privilegeSet string, privileges *client.Privileges) (annotations.Annotations, error) {
 	if p.resourceType == userAccountResourceType.Id {
-		return o.client.UpdateAccountPrivileges(ctx, p.id, p.name, privilegeSet, privileges)
+		return r.client.UpdateAccountPrivileges(ctx, p.id, p.name, privilegeSet, privileges)
 	}
-	return o.client.UpdateGroupPrivileges(ctx, p.id, p.name, privilegeSet, privileges)
+	return r.client.UpdateGroupPrivileges(ctx, p.id, p.name, privilegeSet, privileges)
 }
 
 // Grant sets principal (a userAccount or group) to hold the Role resource
 // backing entitlement — either one of the three built-in privilege sets
 // (Administrator, Auditor, Enrollment Only) or an individual privilege. See
 // grantPrivilegeSet and grantIndividualPrivilege for the respective rules.
-func (o *roleBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
+func (r *roleBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
-	p, annos, err := o.getRolePrincipal(ctx, principal.Id)
+	p, annos, err := r.getRolePrincipal(ctx, principal.Id)
 	if err != nil {
 		if status.Code(err) == codes.InvalidArgument {
 			return nil, nil, err
@@ -291,16 +291,16 @@ func (o *roleBuilder) Grant(ctx context.Context, principal *v2.Resource, entitle
 	target := entitlement.Resource.Id.Resource
 
 	if slices.Contains(privilegeSets, target) {
-		return o.grantPrivilegeSet(ctx, p, annos, target, principal.Id, entitlement)
+		return r.grantPrivilegeSet(ctx, p, annos, target, principal.Id, entitlement)
 	}
-	return o.grantIndividualPrivilege(ctx, p, annos, target, principal.Id, entitlement)
+	return r.grantIndividualPrivilege(ctx, p, annos, target, principal.Id, entitlement)
 }
 
 // grantPrivilegeSet handles Grant of a built-in privilege set. Single-valued
 // and never gated on the principal's current privilege_set: granting
 // displaces whatever privilege_set (including Custom) the principal
 // previously held.
-func (o *roleBuilder) grantPrivilegeSet(
+func (r *roleBuilder) grantPrivilegeSet(
 	ctx context.Context,
 	p *rolePrincipal,
 	annos annotations.Annotations,
@@ -321,7 +321,7 @@ func (o *roleBuilder) grantPrivilegeSet(
 			zap.String("principal", p.name))
 	}
 
-	annos, err := o.updateRolePrincipal(ctx, p, target, nil)
+	annos, err := r.updateRolePrincipal(ctx, p, target, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: grant role: %w", err)
 	}
@@ -335,7 +335,7 @@ func (o *roleBuilder) grantPrivilegeSet(
 
 // grantIndividualPrivilege never moves a principal to Custom: Jamf would copy the previous set's whole privilege list
 // (see client.privilegesUpdateBody).
-func (o *roleBuilder) grantIndividualPrivilege(
+func (r *roleBuilder) grantIndividualPrivilege(
 	ctx context.Context,
 	p *rolePrincipal,
 	annos annotations.Annotations,
@@ -355,7 +355,7 @@ func (o *roleBuilder) grantIndividualPrivilege(
 	}
 
 	updated := addPrivilege(p.privileges, target)
-	annos, err := o.updateRolePrincipal(ctx, p, privilegeSetCustom, &updated)
+	annos, err := r.updateRolePrincipal(ctx, p, privilegeSetCustom, &updated)
 	if err != nil {
 		return nil, nil, fmt.Errorf("baton-jamf: grant role: %w", err)
 	}
@@ -449,10 +449,10 @@ func replacedPrivilegeSetAnnotation(
 // GetUserAccountDetails/GetGroupDetails 404s, which is mapped to
 // GrantAlreadyRevoked — a deleted principal trivially has nothing left to
 // revoke.
-func (o *roleBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
+func (r *roleBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Annotations, error) {
 	ctx = client.WithFreshReads(ctx)
 
-	p, annos, err := o.getRolePrincipal(ctx, gr.Principal.Id)
+	p, annos, err := r.getRolePrincipal(ctx, gr.Principal.Id)
 	if err != nil {
 		if status.Code(err) == codes.InvalidArgument {
 			return nil, err
@@ -469,9 +469,9 @@ func (o *roleBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Ann
 
 	target := gr.Entitlement.Resource.Id.Resource
 	if slices.Contains(privilegeSets, target) {
-		return o.revokePrivilegeSet(ctx, p, annos, target)
+		return r.revokePrivilegeSet(ctx, p, annos, target)
 	}
-	return o.revokeIndividualPrivilege(ctx, p, annos, target)
+	return r.revokeIndividualPrivilege(ctx, p, annos, target)
 }
 
 // revokePrivilegeSet handles Revoke of a built-in privilege set. There is no
@@ -483,14 +483,14 @@ func (o *roleBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Ann
 // may have displaced this grant's privilege_set already (see Grant's
 // GrantReplaced annotation), and downgrading here would then wipe out
 // whatever the principal currently, legitimately holds.
-func (o *roleBuilder) revokePrivilegeSet(ctx context.Context, p *rolePrincipal, annos annotations.Annotations, target string) (annotations.Annotations, error) {
+func (r *roleBuilder) revokePrivilegeSet(ctx context.Context, p *rolePrincipal, annos annotations.Annotations, target string) (annotations.Annotations, error) {
 	if p.privilegeSet != target {
 		annos.Update(&v2.GrantAlreadyRevoked{})
 		return annos, nil
 	}
 
 	empty := client.Privileges{}
-	annos, err := o.updateRolePrincipal(ctx, p, privilegeSetCustom, &empty)
+	annos, err := r.updateRolePrincipal(ctx, p, privilegeSetCustom, &empty)
 	if err != nil {
 		return nil, fmt.Errorf("baton-jamf: revoke role: %w", err)
 	}
@@ -503,7 +503,7 @@ func (o *roleBuilder) revokePrivilegeSet(ctx context.Context, p *rolePrincipal, 
 // "Read License Information" is rejected outright — Jamf requires it on
 // every Custom privilege set and silently keeps it even if asked to remove
 // it, so reporting success here would be a lie.
-func (o *roleBuilder) revokeIndividualPrivilege(ctx context.Context, p *rolePrincipal, annos annotations.Annotations, target string) (annotations.Annotations, error) {
+func (r *roleBuilder) revokeIndividualPrivilege(ctx context.Context, p *rolePrincipal, annos annotations.Annotations, target string) (annotations.Annotations, error) {
 	if !p.privileges.Contains(target) {
 		annos.Update(&v2.GrantAlreadyRevoked{})
 		return annos, nil
@@ -519,7 +519,7 @@ func (o *roleBuilder) revokeIndividualPrivilege(ctx context.Context, p *rolePrin
 	}
 
 	updated := removePrivilege(p.privileges, target)
-	annos, err := o.updateRolePrincipal(ctx, p, privilegeSetCustom, &updated)
+	annos, err := r.updateRolePrincipal(ctx, p, privilegeSetCustom, &updated)
 	if err != nil {
 		return nil, fmt.Errorf("baton-jamf: revoke role: %w", err)
 	}
@@ -527,10 +527,10 @@ func (o *roleBuilder) revokeIndividualPrivilege(ctx context.Context, p *rolePrin
 	return annos, nil
 }
 
-func newRoleBuilder(client *client.Client, syncUserAccounts bool) *roleBuilder {
+func newRoleBuilder(jamfClient *client.Client, syncUserAccounts bool) *roleBuilder {
 	return &roleBuilder{
 		resourceType:     roleResourceType,
-		client:           client,
+		client:           jamfClient,
 		syncUserAccounts: syncUserAccounts,
 	}
 }

@@ -83,8 +83,8 @@ func jamfUserSitesStatefulHandler(t *testing.T, sitesBeforePut, sitesAfterPut []
 
 func TestSiteGrant_UserNotYetMember_IssuesPUT(t *testing.T) {
 	var putBody []byte
-	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1}, &putBody))
-	s := newSiteBuilder(client, true, true, true)
+	jamfClient := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1}, &putBody))
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	grants, annos, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err != nil {
@@ -110,8 +110,8 @@ func TestSiteGrant_UserNotYetMember_IssuesPUT(t *testing.T) {
 // annotation and no write, mirroring user_group.go's Grant pattern.
 func TestSiteGrant_UserAlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBody []byte
-	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{2}, &putBody))
-	s := newSiteBuilder(client, true, true, true)
+	jamfClient := newTestJamfClient(t, jamfUserSitesHandler(t, []int{2}, &putBody))
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	grants, annos, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err != nil {
@@ -130,8 +130,8 @@ func TestSiteGrant_UserAlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 
 func TestSiteRevoke_UserIsMember_IssuesPUT(t *testing.T) {
 	var putBody []byte
-	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1, 2}, &putBody))
-	s := newSiteBuilder(client, true, true, true)
+	jamfClient := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1, 2}, &putBody))
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -156,8 +156,8 @@ func TestSiteRevoke_UserIsMember_IssuesPUT(t *testing.T) {
 // pattern.
 func TestSiteRevoke_UserNotMember_MapsToGrantAlreadyRevoked(t *testing.T) {
 	var putBody []byte
-	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1}, &putBody))
-	s := newSiteBuilder(client, true, true, true)
+	jamfClient := newTestJamfClient(t, jamfUserSitesHandler(t, []int{1}, &putBody))
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -178,10 +178,10 @@ func TestSiteRevoke_UserNotMember_MapsToGrantAlreadyRevoked(t *testing.T) {
 // is treated as alreadyAbsent (a deleted user trivially has no site
 // membership left to revoke) rather than a hard error.
 func TestSiteRevoke_UserDeleted_MapsToGrantAlreadyRevoked(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	s := newSiteBuilder(client, true, true, true)
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -214,13 +214,13 @@ func TestSiteRevoke_NonUserPrincipal_Errors(t *testing.T) {
 // a 404 there means the user has been deleted, which must surface as
 // codes.NotFound rather than being absorbed as success.
 func TestSiteGrant_UserDeleted_ReturnsNotFound(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Fatalf("unexpected method %s", r.Method)
 		}
 		w.WriteHeader(http.StatusNotFound)
 	})
-	s := newSiteBuilder(client, true, true, true)
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	_, _, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err == nil {
@@ -237,8 +237,8 @@ func TestSiteGrant_UserDeleted_ReturnsNotFound(t *testing.T) {
 // AlreadyExists or success.
 func TestSiteGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	var putBody []byte
-	client := newTestJamfClient(t, jamfUserSitesStatefulHandler(t, []int{1}, []int{1}, http.StatusConflict, &putBody))
-	s := newSiteBuilder(client, true, true, true)
+	jamfClient := newTestJamfClient(t, jamfUserSitesStatefulHandler(t, []int{1}, []int{1}, http.StatusConflict, &putBody))
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	_, _, err := s.Grant(context.Background(), userPrincipal(t, 42), siteEntitlement(t, 2))
 	if err == nil {
@@ -258,8 +258,8 @@ func TestSiteGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 // element and leave the prior value untouched.
 func TestSiteRevoke_LastSite_SendsExplicitEmptySitesElement(t *testing.T) {
 	var putBody []byte
-	client := newTestJamfClient(t, jamfUserSitesHandler(t, []int{2}, &putBody))
-	s := newSiteBuilder(client, true, true, true)
+	jamfClient := newTestJamfClient(t, jamfUserSitesHandler(t, []int{2}, &putBody))
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	annos, err := s.Revoke(context.Background(), gr)
@@ -279,8 +279,8 @@ func TestSiteRevoke_LastSite_SendsExplicitEmptySitesElement(t *testing.T) {
 // surfaces the 409 as FailedPrecondition instead of assuming success.
 func TestSiteRevoke_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	var putBody []byte
-	client := newTestJamfClient(t, jamfUserSitesStatefulHandler(t, []int{1, 2}, []int{1, 2}, http.StatusConflict, &putBody))
-	s := newSiteBuilder(client, true, true, true)
+	jamfClient := newTestJamfClient(t, jamfUserSitesStatefulHandler(t, []int{1, 2}, []int{1, 2}, http.StatusConflict, &putBody))
+	s := newSiteBuilder(jamfClient, true, true, true)
 
 	gr := grant.NewGrant(siteEntitlement(t, 2).Resource, memberEntitlement, userPrincipal(t, 42).Id)
 	_, err := s.Revoke(context.Background(), gr)

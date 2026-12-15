@@ -113,11 +113,11 @@ func groupRoleHandler(t *testing.T, id int, name string, snapshots []client.Grou
 
 func TestRoleGrant_UserAccount_SetsPrivilegeSet(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAuditor},
 		{PrivilegeSet: privilegeSetAdministrator},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	grants, annos, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, privilegeSetAdministrator))
 	if err != nil {
@@ -157,11 +157,11 @@ func TestRoleGrant_UserAccount_SetsPrivilegeSet(t *testing.T) {
 
 func TestRoleGrant_Group_SetsPrivilegeSet(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupRoleHandler(t, 7, "Test Group", []client.Group{
+	jamfClient := newTestJamfClient(t, groupRoleHandler(t, 7, "Test Group", []client.Group{
 		{PrivilegeSet: privilegeSetAuditor},
 		{PrivilegeSet: privilegeSetAdministrator},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	grants, annos, err := r.Grant(context.Background(), groupPrincipal(t, 7), roleEntitlement(t, privilegeSetAdministrator))
 	if err != nil {
@@ -192,11 +192,11 @@ func TestRoleGrant_Group_SetsPrivilegeSet(t *testing.T) {
 // set like any other, not a dead end.
 func TestRoleGrant_EnrollmentOnly_IsGrantable(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAdministrator},
 		{PrivilegeSet: privilegeSetEnrollmentOnly},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	grants, _, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, privilegeSetEnrollmentOnly))
 	if err != nil {
@@ -214,11 +214,11 @@ func TestRoleGrant_NoGrantReplaced_WhenPreviouslyCustomOrUnassigned(t *testing.T
 	for _, previous := range []string{privilegeSetCustom, ""} {
 		t.Run(previous, func(t *testing.T) {
 			var putBodies [][]byte
-			client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+			jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 				{PrivilegeSet: previous},
 				{PrivilegeSet: privilegeSetAdministrator},
 			}, &putBodies))
-			r := newRoleBuilder(client, false)
+			r := newRoleBuilder(jamfClient, false)
 
 			grants, annos, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, privilegeSetAdministrator))
 			if err != nil {
@@ -239,10 +239,10 @@ func TestRoleGrant_NoGrantReplaced_WhenPreviouslyCustomOrUnassigned(t *testing.T
 
 func TestRoleGrant_AlreadyHasPrivilegeSet_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAdministrator},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	grants, annos, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, privilegeSetAdministrator))
 	if err != nil {
@@ -288,10 +288,10 @@ func TestRoleGrant_Deleted404_MapsToNotFound(t *testing.T) {
 
 func TestRoleGrant_GroupAccessAccount_Rejected(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAuditor, AccessLevel: accessLevelGroupAccess},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	_, _, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, privilegeSetAdministrator))
 	if err == nil {
@@ -320,11 +320,11 @@ func TestRoleGrant_NonUserAccountOrGroupPrincipal_Rejected(t *testing.T) {
 
 func TestRoleGrant_IndividualPrivilege_Success(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User", "Update User"}}},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	grants, annos, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, "Update User"))
 	if err != nil {
@@ -350,11 +350,11 @@ func TestRoleGrant_IndividualPrivilege_Success(t *testing.T) {
 
 func TestRoleGrant_IndividualPrivilege_Group_Success(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupRoleHandler(t, 7, "Test Group", []client.Group{
+	jamfClient := newTestJamfClient(t, groupRoleHandler(t, 7, "Test Group", []client.Group{
 		{PrivilegeSet: privilegeSetCustom},
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	grants, _, err := r.Grant(context.Background(), groupPrincipal(t, 7), roleEntitlement(t, "Read User"))
 	if err != nil {
@@ -376,10 +376,10 @@ func TestRoleGrant_IndividualPrivilege_Group_Success(t *testing.T) {
 
 func TestRoleGrant_IndividualPrivilege_AlreadyHeld_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	grants, annos, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, "Read User"))
 	if err != nil {
@@ -399,10 +399,10 @@ func TestRoleGrant_IndividualPrivilege_AlreadyHeld_MapsToGrantAlreadyExists(t *t
 // An Administrator whose detail lists the privilege already holds it, so the Grant is a no-op, not a FailedPrecondition.
 func TestRoleGrant_IndividualPrivilege_HeldThroughSet_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAdministrator, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 	}, &putBodies))
-	builder := newRoleBuilder(client, false)
+	builder := newRoleBuilder(jamfClient, false)
 
 	_, annos, err := builder.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, "Read User"))
 	if err != nil {
@@ -418,10 +418,10 @@ func TestRoleGrant_IndividualPrivilege_HeldThroughSet_MapsToGrantAlreadyExists(t
 
 func TestRoleGrant_IndividualPrivilege_NotCustom_Rejected(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAuditor},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	_, _, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, "Read User"))
 	if err == nil {
@@ -436,10 +436,10 @@ func TestRoleGrant_IndividualPrivilege_NotCustom_Rejected(t *testing.T) {
 }
 
 func TestRoleGrant_IndividualPrivilege_GroupAccessAccount_Rejected(t *testing.T) {
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetCustom, AccessLevel: accessLevelGroupAccess},
 	}, &[][]byte{}))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	_, _, err := r.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, "Read User"))
 	if err == nil {
@@ -454,11 +454,11 @@ func TestRoleGrant_IndividualPrivilege_GroupAccessAccount_Rejected(t *testing.T)
 
 func TestRoleRevoke_UserAccount_MovesToCustomWithExplicitEmptyBlock(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAdministrator},
 		{PrivilegeSet: privilegeSetCustom},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, privilegeSetAdministrator).Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	annos, err := r.Revoke(context.Background(), gr)
@@ -480,11 +480,11 @@ func TestRoleRevoke_UserAccount_MovesToCustomWithExplicitEmptyBlock(t *testing.T
 
 func TestRoleRevoke_Group_MovesToCustomWithExplicitEmptyBlock(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupRoleHandler(t, 7, "Test Group", []client.Group{
+	jamfClient := newTestJamfClient(t, groupRoleHandler(t, 7, "Test Group", []client.Group{
 		{PrivilegeSet: privilegeSetAdministrator},
 		{PrivilegeSet: privilegeSetCustom},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, privilegeSetAdministrator).Resource, memberEntitlement, groupPrincipal(t, 7).Id)
 	annos, err := r.Revoke(context.Background(), gr)
@@ -506,11 +506,11 @@ func TestRoleRevoke_Group_MovesToCustomWithExplicitEmptyBlock(t *testing.T) {
 
 func TestRoleRevoke_EnrollmentOnly_IsRevocable(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetEnrollmentOnly},
 		{PrivilegeSet: privilegeSetCustom},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, privilegeSetEnrollmentOnly).Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	if _, err := r.Revoke(context.Background(), gr); err != nil {
@@ -523,10 +523,10 @@ func TestRoleRevoke_EnrollmentOnly_IsRevocable(t *testing.T) {
 
 func TestRoleRevoke_StalePrivilegeSet_NoWrite(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAuditor},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, privilegeSetAdministrator).Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	annos, err := r.Revoke(context.Background(), gr)
@@ -571,10 +571,10 @@ func TestRoleRevoke_Deleted404_MapsToGrantAlreadyRevoked(t *testing.T) {
 
 func TestRoleRevoke_GroupAccessAccount_Rejected(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAdministrator, AccessLevel: accessLevelGroupAccess},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, privilegeSetAdministrator).Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	_, err := r.Revoke(context.Background(), gr)
@@ -605,11 +605,11 @@ func TestRoleRevoke_NonUserAccountOrGroupPrincipal_Rejected(t *testing.T) {
 
 func TestRoleRevoke_IndividualPrivilege_Success(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User", "Update User"}}},
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, "Update User").Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	annos, err := r.Revoke(context.Background(), gr)
@@ -638,11 +638,11 @@ func TestRoleRevoke_IndividualPrivilege_Success(t *testing.T) {
 // clearing them).
 func TestRoleRevoke_IndividualPrivilege_LastOne_ExplicitEmptyBlock(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 		{PrivilegeSet: privilegeSetCustom},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, "Read User").Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	if _, err := r.Revoke(context.Background(), gr); err != nil {
@@ -659,10 +659,10 @@ func TestRoleRevoke_IndividualPrivilege_LastOne_ExplicitEmptyBlock(t *testing.T)
 
 func TestRoleRevoke_IndividualPrivilege_NotHeld_MapsToGrantAlreadyRevoked(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, "Update User").Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	annos, err := r.Revoke(context.Background(), gr)
@@ -681,10 +681,10 @@ func TestRoleRevoke_IndividualPrivilege_NotHeld_MapsToGrantAlreadyRevoked(t *tes
 // by the new set.
 func TestRoleRevoke_IndividualPrivilege_NotHeldThroughSet_MapsToGrantAlreadyRevoked(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetEnrollmentOnly, Privileges: client.Privileges{JSSObjects: []string{"Read Computers"}}},
 	}, &putBodies))
-	builder := newRoleBuilder(client, false)
+	builder := newRoleBuilder(jamfClient, false)
 
 	staleGrant := grant.NewGrant(roleEntitlement(t, "Read User").Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	annos, err := builder.Revoke(context.Background(), staleGrant)
@@ -702,10 +702,10 @@ func TestRoleRevoke_IndividualPrivilege_NotHeldThroughSet_MapsToGrantAlreadyRevo
 // A privilege held through a built-in set can't be revoked alone; reporting it revoked would be a lie.
 func TestRoleRevoke_IndividualPrivilege_HeldThroughSet_FailedPrecondition(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetAdministrator, Privileges: client.Privileges{JSSObjects: []string{"Read User"}}},
 	}, &putBodies))
-	builder := newRoleBuilder(client, false)
+	builder := newRoleBuilder(jamfClient, false)
 
 	privilegeGrant := grant.NewGrant(roleEntitlement(t, "Read User").Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	_, err := builder.Revoke(context.Background(), privilegeGrant)
@@ -719,10 +719,10 @@ func TestRoleRevoke_IndividualPrivilege_HeldThroughSet_FailedPrecondition(t *tes
 
 func TestRoleRevoke_ReadLicenseInformation_Rejected(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
+	jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{
 		{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{JSSObjects: []string{privilegeReadLicenseInformation}}},
 	}, &putBodies))
-	r := newRoleBuilder(client, false)
+	r := newRoleBuilder(jamfClient, false)
 
 	gr := grant.NewGrant(roleEntitlement(t, privilegeReadLicenseInformation).Resource, memberEntitlement, userAccountPrincipal(t, 42).Id)
 	_, err := r.Revoke(context.Background(), gr)

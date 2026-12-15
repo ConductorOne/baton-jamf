@@ -169,8 +169,8 @@ func failOnCallHandler(t *testing.T) http.HandlerFunc {
 
 func TestGroupGrant_Success(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}, {10, 42}}, &putBodies))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}, {10, 42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	grants, annos, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err != nil {
@@ -194,8 +194,8 @@ func TestGroupGrant_Success(t *testing.T) {
 
 func TestGroupGrant_AlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	grants, annos, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err != nil {
@@ -269,8 +269,8 @@ func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			var putBodies [][]byte
 			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
-			client := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
-			g := newGroupBuilder(client, false, false)
+			jamfClient := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
+			g := newGroupBuilder(jamfClient, false, false)
 
 			_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 			if status.Code(err) != testCase.wantCode {
@@ -290,8 +290,8 @@ func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
 }
 
 func TestGroupGrant_Group404_MapsToNotFound(t *testing.T) {
-	client := newTestJamfClient(t, groupNotFoundHandler(t))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupNotFoundHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -307,11 +307,11 @@ func TestGroupGrant_Group404_MapsToNotFound(t *testing.T) {
 // must reject it with FailedPrecondition before writing.
 func TestGroupGrant_AccountFullAccess_Rejected(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, routeByPath(
+	jamfClient := newTestJamfClient(t, routeByPath(
 		rawGroupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies),
 		accountAccessLevelHandler("Full Access"),
 	))
-	g := newGroupBuilder(client, false, false)
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -329,11 +329,11 @@ func TestGroupGrant_AccountFullAccess_Rejected(t *testing.T) {
 // account lookup 404ing.
 func TestGroupGrant_AccountNotFound_MapsToNotFound(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, routeByPath(
+	jamfClient := newTestJamfClient(t, routeByPath(
 		rawGroupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies),
 		accountNotFoundHandler(t),
 	))
-	g := newGroupBuilder(client, false, false)
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -348,8 +348,8 @@ func TestGroupGrant_AccountNotFound_MapsToNotFound(t *testing.T) {
 }
 
 func TestGroupGrant_NonUserAccountPrincipal_Rejected(t *testing.T) {
-	client := newTestJamfClient(t, failOnCallHandler(t))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, failOnCallHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), groupPrincipal(t, 99), groupEntitlement(t, 7))
 	if err == nil {
@@ -362,8 +362,8 @@ func TestGroupGrant_NonUserAccountPrincipal_Rejected(t *testing.T) {
 
 func TestGroupRevoke_Success(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -389,8 +389,8 @@ func TestGroupRevoke_Success(t *testing.T) {
 
 func TestGroupRevoke_LastMember_ExplicitEmptyMembersElement(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{42}}, &putBodies))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	if _, err := g.Revoke(context.Background(), gr); err != nil {
@@ -406,8 +406,8 @@ func TestGroupRevoke_LastMember_ExplicitEmptyMembersElement(t *testing.T) {
 
 func TestGroupRevoke_NotAMember_MapsToGrantAlreadyRevoked(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -441,8 +441,8 @@ func TestGroupRevoke_ReadsMembersFromProAPI(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			var putBodies [][]byte
 			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
-			client := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
-			g := newGroupBuilder(client, false, false)
+			jamfClient := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
+			g := newGroupBuilder(jamfClient, false, false)
 
 			annos, err := g.Revoke(context.Background(), groupRevokeGrant(t, 7, 42))
 			if status.Code(err) != testCase.wantCode {
@@ -465,8 +465,8 @@ func TestGroupRevoke_ReadsMembersFromProAPI(t *testing.T) {
 }
 
 func TestGroupRevoke_Group404_MapsToGrantAlreadyRevoked(t *testing.T) {
-	client := newTestJamfClient(t, groupNotFoundHandler(t))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupNotFoundHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -479,8 +479,8 @@ func TestGroupRevoke_Group404_MapsToGrantAlreadyRevoked(t *testing.T) {
 }
 
 func TestGroupRevoke_NonUserAccountPrincipal_Rejected(t *testing.T) {
-	client := newTestJamfClient(t, failOnCallHandler(t))
-	g := newGroupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, failOnCallHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrantForPrincipal(t, 7, groupPrincipal(t, 99))
 	_, err := g.Revoke(context.Background(), gr)
