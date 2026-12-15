@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 )
 
@@ -237,9 +238,9 @@ func TestPagination_ResumesFromALegacyPageToken(t *testing.T) {
 	wantIDs := []string{"4", "5", "6", "7", "8", "9", "10"}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			requests := 0
+			var requests atomic.Int32
 			client := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
-				requests++
+				requests.Add(1)
 				page, err := strconv.Atoi(request.URL.Query().Get("page"))
 				if err != nil {
 					t.Errorf("page %q: %v", request.URL.Query().Get("page"), err)
@@ -271,8 +272,8 @@ func TestPagination_ResumesFromALegacyPageToken(t *testing.T) {
 				if next == "" {
 					break
 				}
-				if requests > totalRecords {
-					t.Fatalf("still paginating after %d requests, last token %q", requests, next)
+				if requests.Load() > totalRecords {
+					t.Fatalf("still paginating after %d requests, last token %q", requests.Load(), next)
 				}
 				pageToken = next
 			}
@@ -280,8 +281,8 @@ func TestPagination_ResumesFromALegacyPageToken(t *testing.T) {
 			if !slices.Equal(gotIDs, wantIDs) {
 				t.Errorf("ids = %v, want %v", gotIDs, wantIDs)
 			}
-			if requests != wantRequests {
-				t.Errorf("requests = %d, want %d", requests, wantRequests)
+			if requests.Load() != wantRequests {
+				t.Errorf("requests = %d, want %d", requests.Load(), wantRequests)
 			}
 		})
 	}
