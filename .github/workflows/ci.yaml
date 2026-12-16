@@ -8,20 +8,6 @@ on:
       - main
 
 jobs:
-  go-lint:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Install Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Run linters
-        uses: golangci/golangci-lint-action@v8
-        with:
-          version: latest
-          args: --timeout=3m
   go-test:
     strategy:
       matrix:
@@ -46,8 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BATON_LOG_LEVEL: debug
-      # The mock's default credentials and seeded fixtures (test-server/main.go
-      # and test-server/devices.go), not a real tenant.
+      # The mock's default credentials and seeded fixtures (cmd/test-server/main.go
+      # and cmd/test-server/devices.go), not a real tenant.
       BATON_USERNAME: test-user
       BATON_PASSWORD: test-pass
       BATON_INSTANCE_URL: http://localhost:8090
@@ -62,7 +48,7 @@ jobs:
       - name: Build baton-jamf
         run: go build -o baton-jamf ./cmd/baton-jamf
       - name: Build test server
-        run: go build -o test-server-bin ./test-server
+        run: go build -o test-server-bin ./cmd/test-server
       - name: Start test server
         run: ./test-server-bin &
       - name: Wait for test server

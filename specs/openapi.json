@@ -7,7 +7,7 @@
       "name": "Proprietary (vendor API; spec describes connector usage only)",
       "url": "https://developer.jamf.com/"
     },
-    "description": "Subset of the Jamf Pro Classic (/JSSResource) and Jamf Pro (/api) APIs called by baton-jamf. Classic POST/PUT bodies are XML and responses are requested as JSON (Accept: application/json). Jamf Platform API gateway mode is not covered. Source: client code (pkg/jamf/client.go, device_client.go, models.go, device_models.go); not verified against vendor docs."
+    "description": "Subset of the Jamf Pro Classic (/JSSResource) and Jamf Pro (/api) APIs called by baton-jamf. Classic POST/PUT bodies are XML and responses are requested as JSON (Accept: application/json). Jamf Platform API gateway mode is not covered. Source: client code (pkg/client/client.go, device_client.go, models.go, device_models.go); not verified against vendor docs."
   },
   "servers": [
     {

@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 	v2 "github.com/conductorone/baton-sdk/pb/c1/connector/v2"
 	"github.com/conductorone/baton-sdk/pkg/pagination"
 	ent "github.com/conductorone/baton-sdk/pkg/types/entitlement"
@@ -23,16 +23,16 @@ import (
 
 func userGroupEntitlement(t *testing.T, groupID int) *v2.Entitlement {
 	t.Helper()
-	resource, err := userGroupResource(&jamf.UserGroup{BaseType: jamf.BaseType{ID: groupID, Name: "Test Group"}}, nil)
+	resource, err := userGroupResource(&client.UserGroup{BaseType: client.BaseType{ID: groupID, Name: "Test Group"}}, nil)
 	if err != nil {
 		t.Fatalf("userGroupResource: %v", err)
 	}
-	return ent.NewAssignmentEntitlement(resource, memberEntitlement, ent.WithGrantableTo(resourceTypeUser))
+	return ent.NewAssignmentEntitlement(resource, memberEntitlement, ent.WithGrantableTo(userResourceType))
 }
 
 func userPrincipal(t *testing.T, userID int) *v2.Resource {
 	t.Helper()
-	r, err := userResource(&jamf.User{BaseType: jamf.BaseType{ID: userID, Name: "jappleseed"}}, nil)
+	r, err := userResource(&client.User{BaseType: client.BaseType{ID: userID, Name: "jappleseed"}}, nil)
 	if err != nil {
 		t.Fatalf("userResource: %v", err)
 	}
@@ -84,7 +84,7 @@ func jamfUserGroupStatefulHandler(t *testing.T, isSmart bool, putStatus int, mem
 			if err != nil {
 				t.Fatalf("read PUT body: %v", err)
 			}
-			var mutation jamf.UserGroupMemberMutation
+			var mutation client.UserGroupMemberMutation
 			if err := xml.Unmarshal(body, &mutation); err != nil {
 				t.Fatalf("unmarshal PUT body: %v", err)
 			}
@@ -97,8 +97,8 @@ func jamfUserGroupStatefulHandler(t *testing.T, isSmart bool, putStatus int, mem
 
 func TestUserGroupGrant_StaticGroup_Succeeds(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	grants, annos, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err != nil {
@@ -117,8 +117,8 @@ func TestUserGroupGrant_StaticGroup_Succeeds(t *testing.T) {
 
 func TestUserGroupGrant_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	_, _, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -134,8 +134,8 @@ func TestUserGroupGrant_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 
 func TestUserGroupRevoke_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, true, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	_, err := g.Revoke(context.Background(), gr)
@@ -152,8 +152,8 @@ func TestUserGroupRevoke_SmartGroup_RejectedWithoutCallingAPI(t *testing.T) {
 
 func TestUserGroupRevoke_StaticGroup_Succeeds(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusOK, []int{1938}, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusOK, []int{1938}, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -174,8 +174,8 @@ func TestUserGroupRevoke_StaticGroup_Succeeds(t *testing.T) {
 // without ever issuing the PUT.
 func TestUserGroupRevoke_NotAMember_MapsToGrantAlreadyRevokedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -195,8 +195,8 @@ func TestUserGroupRevoke_NotAMember_MapsToGrantAlreadyRevokedWithoutCallingAPI(t
 // surfaces the 409 as FailedPrecondition instead of assuming success.
 func TestUserGroupRevoke_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	_, err := g.Revoke(context.Background(), gr)
@@ -217,8 +217,8 @@ func TestUserGroupRevoke_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 // ever issuing the PUT.
 func TestUserGroupGrant_AlreadyMember_MapsToGrantAlreadyExistsWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandlerWithMembers(t, false, http.StatusConflict, []int{1938}, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	grants, annos, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err != nil {
@@ -242,8 +242,8 @@ func TestUserGroupGrant_AlreadyMember_MapsToGrantAlreadyExistsWithoutCallingAPI(
 // FailedPrecondition instead of AlreadyExists or success.
 func TestUserGroupGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusConflict, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	grants, annos, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -265,8 +265,8 @@ func TestUserGroupGrant_Conflict_ReturnsFailedPrecondition(t *testing.T) {
 
 func TestUserGroupGrant_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusCreated, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	_, _, err := g.Grant(context.Background(), userGroupPrincipal(t, 7), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -279,8 +279,8 @@ func TestUserGroupGrant_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T)
 
 func TestUserGroupRevoke_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T) {
 	putCalled := false
-	client := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusOK, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupHandler(t, false, http.StatusOK, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userGroupPrincipal(t, 7).Id)
 	_, err := g.Revoke(context.Background(), gr)
@@ -296,10 +296,10 @@ func TestUserGroupRevoke_NonUserPrincipal_RejectedWithoutCallingAPI(t *testing.T
 // pre-write GET 404 path: the group backing the grant was deleted, so
 // GetUserGroupDetails 404s before RemoveUserGroupMembers is ever called.
 func TestUserGroupRevoke_DeletedGroup_MapsToGrantAlreadyRevoked(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	g := userGroupBuilder(client)
+	g := newUserGroupBuilder(jamfClient)
 
 	gr := grant.NewGrant(userGroupEntitlement(t, 5).Resource, memberEntitlement, userPrincipal(t, 1938).Id)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -315,10 +315,10 @@ func TestUserGroupRevoke_DeletedGroup_MapsToGrantAlreadyRevoked(t *testing.T) {
 // GET 404 path on Grant: the group backing the entitlement was deleted, so
 // GetUserGroupDetails 404s before AddUserGroupMembers is ever called.
 func TestUserGroupGrant_DeletedGroup_ReturnsNotFound(t *testing.T) {
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	g := userGroupBuilder(client)
+	g := newUserGroupBuilder(jamfClient)
 
 	_, _, err := g.Grant(context.Background(), userPrincipal(t, 1938), userGroupEntitlement(t, 5))
 	if err == nil {
@@ -330,7 +330,7 @@ func TestUserGroupGrant_DeletedGroup_ReturnsNotFound(t *testing.T) {
 }
 
 func TestUserGroupGrant_InvalidGroupID_Errors(t *testing.T) {
-	g := userGroupBuilder(nil)
+	g := newUserGroupBuilder(nil)
 	badEntitlement := ent.NewAssignmentEntitlement(&v2.Resource{Id: &v2.ResourceId{ResourceType: "userGroup", Resource: "not-a-number"}}, memberEntitlement)
 	_, _, err := g.Grant(context.Background(), userPrincipal(t, 1938), badEntitlement)
 	if err == nil {
@@ -365,7 +365,7 @@ func jamfUserGroupFlippingHandler(t *testing.T, putCalled *int) http.HandlerFunc
 
 // TestUserGroupGrant_SecondCall_SeesServerSideIsSmartChange proves Grant's
 // smart-group check reads live server state on every independent call
-// rather than a cached GET, now that ctx is wrapped with jamf.WithFreshReads:
+// rather than a cached GET, now that ctx is wrapped with client.WithFreshReads:
 // the group starts non-smart (first Grant succeeds and PUTs), then the mock
 // server reports it as smart from the second GET onward — a second,
 // independent Grant call must observe that and reject. Before the fix, the
@@ -374,8 +374,8 @@ func jamfUserGroupFlippingHandler(t *testing.T, putCalled *int) http.HandlerFunc
 // succeeded again.
 func TestUserGroupGrant_SecondCall_SeesServerSideIsSmartChange(t *testing.T) {
 	var putCalled int
-	client := newTestJamfClient(t, jamfUserGroupFlippingHandler(t, &putCalled))
-	g := userGroupBuilder(client)
+	jamfClient := newTestJamfClient(t, jamfUserGroupFlippingHandler(t, &putCalled))
+	g := newUserGroupBuilder(jamfClient)
 
 	if _, _, err := g.Grant(context.Background(), userPrincipal(t, 42), userGroupEntitlement(t, 5)); err != nil {
 		t.Fatalf("first Grant: %v", err)
@@ -402,7 +402,7 @@ func TestUserGroupGrant_SecondCall_SeesServerSideIsSmartChange(t *testing.T) {
 // member-by-member re-fetch.
 func TestUserGroupGrants_SingleRead_BuildsPrincipalIDsFromMembers(t *testing.T) {
 	var getCalls int
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Fatalf("unexpected method %s", r.Method)
 		}
@@ -415,9 +415,9 @@ func TestUserGroupGrants_SingleRead_BuildsPrincipalIDsFromMembers(t *testing.T) 
 			}},
 		})
 	})
-	g := userGroupBuilder(client)
+	g := newUserGroupBuilder(jamfClient)
 
-	resource, err := userGroupResource(&jamf.UserGroup{BaseType: jamf.BaseType{ID: 5, Name: "Test Group"}}, nil)
+	resource, err := userGroupResource(&client.UserGroup{BaseType: client.BaseType{ID: 5, Name: "Test Group"}}, nil)
 	if err != nil {
 		t.Fatalf("userGroupResource: %v", err)
 	}
@@ -431,8 +431,8 @@ func TestUserGroupGrants_SingleRead_BuildsPrincipalIDsFromMembers(t *testing.T) 
 	}
 	for i, wantID := range []string{"10", "11"} {
 		p := grants[i].GetPrincipal().GetId()
-		if p.GetResourceType() != resourceTypeUser.Id || p.GetResource() != wantID {
-			t.Errorf("grant %d principal = %s:%s, want %s:%s", i, p.GetResourceType(), p.GetResource(), resourceTypeUser.Id, wantID)
+		if p.GetResourceType() != userResourceType.Id || p.GetResource() != wantID {
+			t.Errorf("grant %d principal = %s:%s, want %s:%s", i, p.GetResourceType(), p.GetResource(), userResourceType.Id, wantID)
 		}
 	}
 	if getCalls != 1 {
@@ -448,20 +448,20 @@ func TestUserGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 		users = append(users, map[string]any{"id": id, "name": fmt.Sprintf("user%d", id)})
 	}
 	var jamfReads atomic.Int32
-	client := newTestJamfClient(t, func(w http.ResponseWriter, _ *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		jamfReads.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		encodeJSON(t, w, map[string]any{"user_group": map[string]any{"id": 5, "name": "Test Group", "users": users}})
 	})
-	builder := userGroupBuilder(client)
-	resource, err := userGroupResource(&jamf.UserGroup{BaseType: jamf.BaseType{ID: 5, Name: "Test Group"}}, nil)
+	builder := newUserGroupBuilder(jamfClient)
+	resource, err := userGroupResource(&client.UserGroup{BaseType: client.BaseType{ID: 5, Name: "Test Group"}}, nil)
 	if err != nil {
 		t.Fatalf("userGroupResource: %v", err)
 	}
 
 	// Fresh reads keep the HTTP cache from hiding the Jamf reads this test counts.
 	freshGrants := func(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
-		return builder.Grants(jamf.WithFreshReads(ctx), resource, attrs)
+		return builder.Grants(client.WithFreshReads(ctx), resource, attrs)
 	}
 
 	grants, calls := collectGrants(t, freshGrants, resource, newMemorySessionStore())
@@ -470,8 +470,8 @@ func TestUserGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 		t.Errorf("Grants calls = %d, want 2", calls)
 	}
 	principals := grantPrincipals(t, grants)
-	if len(principals) != memberCount || !strings.HasPrefix(principals[0], resourceTypeUser.Id+":") {
-		t.Errorf("principals = %d, want %d unique %s principals", len(principals), memberCount, resourceTypeUser.Id)
+	if len(principals) != memberCount || !strings.HasPrefix(principals[0], userResourceType.Id+":") {
+		t.Errorf("principals = %d, want %d unique %s principals", len(principals), memberCount, userResourceType.Id)
 	}
 	if reads := jamfReads.Load(); reads != 1 {
 		t.Errorf("Jamf reads = %d, want 1: the session store serves page 1", reads)

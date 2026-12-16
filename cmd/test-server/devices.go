@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 )
 
 // computerSections are the section= values accepted by GET
@@ -29,7 +29,7 @@ type mobileLocation struct {
 }
 
 type mockMobileDevice struct {
-	jamf.MobileDevice
+	client.MobileDevice
 	location mobileLocation
 }
 
@@ -73,56 +73,56 @@ type mobilePatchBody struct {
 }
 
 func (s *server) seedDevices() {
-	site := &jamf.NamedRef{ID: "1", Name: siteNameHeadquarters}
-	s.computers = []*jamf.ComputerInventory{
+	site := &client.NamedRef{ID: "1", Name: siteNameHeadquarters}
+	s.computers = []*client.ComputerInventory{
 		{
 			ID: "1", UDID: "8E3C1F4A-0001-4B6E-9C1D-000000000001",
-			General: &jamf.ComputerGeneral{
+			General: &client.ComputerGeneral{
 				Name: "John's MacBook Pro", LastEnrolledDate: "2026-01-15T10:00:00Z", Supervised: true,
-				MDMCapable: &jamf.ComputerMDMCapable{Capable: true}, RemoteManagement: &jamf.ComputerRemoteManagement{Managed: true},
+				MDMCapable: &client.ComputerMDMCapable{Capable: true}, RemoteManagement: &client.ComputerRemoteManagement{Managed: true},
 				Site: site,
 			},
-			Hardware:        &jamf.ComputerHardware{Make: "Apple", Model: "MacBook Pro (14-inch, 2024)", ModelIdentifier: "Mac16,1", SerialNumber: "C02JAMF0001"},
-			OperatingSystem: &jamf.ComputerOperatingSystem{Name: "macOS", Version: "15.4", Build: "24E248"},
-			UserAndLocation: &jamf.ComputerUserAndLocation{Username: "john.appleseed", Realname: "John Appleseed", Email: "john.appleseed@example.com"},
-			DiskEncryption: &jamf.ComputerDiskEncryption{
-				BootPartitionEncryptionDetails: &jamf.BootPartitionEncryptionDetails{PartitionName: "Macintosh HD", PartitionFileVault2State: "ENCRYPTED"},
+			Hardware:        &client.ComputerHardware{Make: "Apple", Model: "MacBook Pro (14-inch, 2024)", ModelIdentifier: "Mac16,1", SerialNumber: "C02JAMF0001"},
+			OperatingSystem: &client.ComputerOperatingSystem{Name: "macOS", Version: "15.4", Build: "24E248"},
+			UserAndLocation: &client.ComputerUserAndLocation{Username: "john.appleseed", Realname: "John Appleseed", Email: "john.appleseed@example.com"},
+			DiskEncryption: &client.ComputerDiskEncryption{
+				BootPartitionEncryptionDetails: &client.BootPartitionEncryptionDetails{PartitionName: "Macintosh HD", PartitionFileVault2State: "ENCRYPTED"},
 			},
-			Security: &jamf.ComputerSecurity{SipStatus: "ENABLED", GatekeeperStatus: "APP_STORE_AND_IDENTIFIED_DEVELOPERS", FirewallEnabled: true},
+			Security: &client.ComputerSecurity{SipStatus: "ENABLED", GatekeeperStatus: "APP_STORE_AND_IDENTIFIED_DEVELOPERS", FirewallEnabled: true},
 		},
 		{
 			ID: "2", UDID: "8E3C1F4A-0002-4B6E-9C1D-000000000002",
-			General: &jamf.ComputerGeneral{
+			General: &client.ComputerGeneral{
 				Name: "Eve's iMac", LastEnrolledDate: "2026-02-03T09:30:00Z",
-				MDMCapable: &jamf.ComputerMDMCapable{Capable: true}, RemoteManagement: &jamf.ComputerRemoteManagement{Managed: true},
+				MDMCapable: &client.ComputerMDMCapable{Capable: true}, RemoteManagement: &client.ComputerRemoteManagement{Managed: true},
 				Site: site,
 			},
-			Hardware:        &jamf.ComputerHardware{Make: "Apple", Model: "iMac (24-inch, 2024)", ModelIdentifier: "Mac16,2", SerialNumber: "C02JAMF0002"},
-			OperatingSystem: &jamf.ComputerOperatingSystem{Name: "macOS", Version: "15.3", Build: "24D60"},
-			UserAndLocation: &jamf.ComputerUserAndLocation{Username: "eve.miller", Realname: "Eve Miller", Email: "eve.miller@example.com"},
-			DiskEncryption: &jamf.ComputerDiskEncryption{
-				BootPartitionEncryptionDetails: &jamf.BootPartitionEncryptionDetails{PartitionName: "Macintosh HD", PartitionFileVault2State: "UNENCRYPTED"},
+			Hardware:        &client.ComputerHardware{Make: "Apple", Model: "iMac (24-inch, 2024)", ModelIdentifier: "Mac16,2", SerialNumber: "C02JAMF0002"},
+			OperatingSystem: &client.ComputerOperatingSystem{Name: "macOS", Version: "15.3", Build: "24D60"},
+			UserAndLocation: &client.ComputerUserAndLocation{Username: "eve.miller", Realname: "Eve Miller", Email: "eve.miller@example.com"},
+			DiskEncryption: &client.ComputerDiskEncryption{
+				BootPartitionEncryptionDetails: &client.BootPartitionEncryptionDetails{PartitionName: "Macintosh HD", PartitionFileVault2State: "UNENCRYPTED"},
 			},
 		},
 		{
 			ID: "3", UDID: "8E3C1F4A-0003-4B6E-9C1D-000000000003",
-			General:         &jamf.ComputerGeneral{Name: "Lab Mac mini", Site: site},
-			Hardware:        &jamf.ComputerHardware{Make: "Apple", Model: "Mac mini (2024)", ModelIdentifier: "Mac16,10", SerialNumber: "C02JAMF0003"},
-			OperatingSystem: &jamf.ComputerOperatingSystem{Name: "macOS", Version: "15.4", Build: "24E248"},
-			UserAndLocation: &jamf.ComputerUserAndLocation{},
+			General:         &client.ComputerGeneral{Name: "Lab Mac mini", Site: site},
+			Hardware:        &client.ComputerHardware{Make: "Apple", Model: "Mac mini (2024)", ModelIdentifier: "Mac16,10", SerialNumber: "C02JAMF0003"},
+			OperatingSystem: &client.ComputerOperatingSystem{Name: "macOS", Version: "15.4", Build: "24E248"},
+			UserAndLocation: &client.ComputerUserAndLocation{},
 		},
 	}
 
 	s.mobileDevices = []*mockMobileDevice{
 		{
-			MobileDevice: jamf.MobileDevice{
+			MobileDevice: client.MobileDevice{
 				ID: "1", Name: "Jane's iPhone", SerialNumber: "F2JAMF0001", UDID: "00008110-000000000001",
 				Model: "iPhone 16", ModelIdentifier: "iPhone17,3", Type: "ios", Managed: true, Supervised: true,
 				OSVersion: "18.4", OSBuild: "22E240", WifiMacAddress: "aa:bb:cc:00:00:01", PhoneNumber: "+15550000001",
 			},
 		},
 		{
-			MobileDevice: jamf.MobileDevice{
+			MobileDevice: client.MobileDevice{
 				ID: "2", Name: "Shared iPad", SerialNumber: "F2JAMF0002", UDID: "00008110-000000000002",
 				Model: "iPad Air (M2)", ModelIdentifier: "iPad14,8", Type: "ios", Managed: true,
 				OSVersion: "18.3", OSBuild: "22D63",
@@ -157,15 +157,15 @@ func (s *server) handleListComputers(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	total := len(s.computers)
-	var results []jamf.ComputerInventory
+	var results []client.ComputerInventory
 	for _, c := range pageOf(s.computers, page, pageSize) {
 		results = append(results, computerWithSections(c, sections))
 	}
 	s.mu.Unlock()
 	if results == nil {
-		results = []jamf.ComputerInventory{}
+		results = []client.ComputerInventory{}
 	}
-	writeJSON(w, http.StatusOK, jamf.ComputersInventoryResponse{TotalCount: total, Results: results})
+	writeJSON(w, http.StatusOK, client.ComputersInventoryResponse{TotalCount: total, Results: results})
 }
 
 // handleComputerDetail dispatches GET and PATCH on
@@ -184,7 +184,7 @@ func (s *server) handleComputerDetail(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		s.mu.Lock()
 		c := s.findComputerLocked(id)
-		var cp jamf.ComputerInventory
+		var cp client.ComputerInventory
 		if c != nil {
 			cp = computerWithSections(c, computerSections)
 		}
@@ -223,7 +223,7 @@ func (s *server) handlePatchComputer(w http.ResponseWriter, r *http.Request, id 
 
 	if u := body.UserAndLocation; u != nil {
 		if c.UserAndLocation == nil {
-			c.UserAndLocation = &jamf.ComputerUserAndLocation{}
+			c.UserAndLocation = &client.ComputerUserAndLocation{}
 		}
 		loc := c.UserAndLocation
 		for _, f := range []struct {
@@ -246,7 +246,7 @@ func (s *server) handlePatchComputer(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *server) findComputerLocked(id string) *jamf.ComputerInventory {
+func (s *server) findComputerLocked(id string) *client.ComputerInventory {
 	for _, c := range s.computers {
 		if c.ID == id {
 			return c
@@ -257,8 +257,8 @@ func (s *server) findComputerLocked(id string) *jamf.ComputerInventory {
 
 // computerWithSections returns a copy of c carrying only the requested
 // sections. id and udid are always present.
-func computerWithSections(c *jamf.ComputerInventory, sections []string) jamf.ComputerInventory {
-	out := jamf.ComputerInventory{ID: c.ID, UDID: c.UDID}
+func computerWithSections(c *client.ComputerInventory, sections []string) client.ComputerInventory {
+	out := client.ComputerInventory{ID: c.ID, UDID: c.UDID}
 	for _, section := range sections {
 		switch section {
 		case "GENERAL":
@@ -299,12 +299,12 @@ func (s *server) handleListMobileDevices(w http.ResponseWriter, r *http.Request)
 
 	s.mu.Lock()
 	total := len(s.mobileDevices)
-	results := []jamf.MobileDevice{}
+	results := []client.MobileDevice{}
 	for _, m := range pageOf(s.mobileDevices, page, pageSize) {
 		results = append(results, m.MobileDevice)
 	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, jamf.MobileDevicesResponse{TotalCount: total, Results: results})
+	writeJSON(w, http.StatusOK, client.MobileDevicesResponse{TotalCount: total, Results: results})
 }
 
 // handleMobileDevice dispatches GET /api/v2/mobile-devices/{id}/detail and
@@ -418,13 +418,13 @@ func (s *server) findMobileDeviceLocked(id string) *mockMobileDevice {
 // ensureDirectoryUserLocked returns the directory user named username,
 // creating it when missing: assigning a device to an unknown username makes
 // Jamf add that user to /JSSResource/users. Assumes the caller holds s.mu.
-func (s *server) ensureDirectoryUserLocked(username, fullName, email string) *jamf.User {
+func (s *server) ensureDirectoryUserLocked(username, fullName, email string) *client.User {
 	if u, ok := s.findUserByNameLocked(username); ok {
 		return u
 	}
 	s.nextUserID++
-	u := &jamf.User{
-		BaseType: jamf.BaseType{ID: s.nextUserID, Name: username},
+	u := &client.User{
+		BaseType: client.BaseType{ID: s.nextUserID, Name: username},
 		FullName: fullName,
 		Email:    email,
 	}

@@ -13,7 +13,7 @@ import (
 // Deleting the account the connector authenticates with would cut its own access, so Delete refuses it.
 func TestUserAccountDelete_RefusesTheConnectorsOwnAccount(t *testing.T) {
 	var deletes []string
-	client := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
+	jamfClient := newTestJamfClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth":
 			w.Header().Set("Content-Type", "application/json")
@@ -25,9 +25,9 @@ func TestUserAccountDelete_RefusesTheConnectorsOwnAccount(t *testing.T) {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 	})
-	builder := userAccountBuilder(client)
+	builder := newUserAccountBuilder(jamfClient)
 
-	_, err := builder.Delete(context.Background(), &v2.ResourceId{ResourceType: resourceTypeUserAccount.Id, Resource: "7"}, nil)
+	_, err := builder.Delete(context.Background(), &v2.ResourceId{ResourceType: userAccountResourceType.Id, Resource: "7"}, nil)
 
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("Delete own account err = %v, want FailedPrecondition", err)

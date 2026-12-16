@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/conductorone/baton-jamf/pkg/jamf"
+	"github.com/conductorone/baton-jamf/pkg/client"
 	"github.com/conductorone/baton-sdk/pkg/annotations"
 	"github.com/conductorone/baton-sdk/pkg/pagination"
 	ent "github.com/conductorone/baton-sdk/pkg/types/entitlement"
@@ -26,11 +26,11 @@ import (
 
 func groupEntitlement(t *testing.T, groupID int) *v2.Entitlement {
 	t.Helper()
-	resource, err := groupResource(&jamf.Group{BaseType: jamf.BaseType{ID: groupID, Name: "Test Group"}}, nil)
+	resource, err := groupResource(&client.Group{BaseType: client.BaseType{ID: groupID, Name: "Test Group"}}, nil)
 	if err != nil {
 		t.Fatalf("groupResource: %v", err)
 	}
-	return ent.NewAssignmentEntitlement(resource, memberEntitlement, ent.WithGrantableTo(resourceTypeUserAccount))
+	return ent.NewAssignmentEntitlement(resource, memberEntitlement, ent.WithGrantableTo(userAccountResourceType))
 }
 
 // groupDetailsResponse builds the GET /JSSResource/accounts/groupid/{id}
@@ -169,8 +169,8 @@ func failOnCallHandler(t *testing.T) http.HandlerFunc {
 
 func TestGroupGrant_Success(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}, {10, 42}}, &putBodies))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}, {10, 42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	grants, annos, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err != nil {
@@ -194,8 +194,8 @@ func TestGroupGrant_Success(t *testing.T) {
 
 func TestGroupGrant_AlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	grants, annos, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err != nil {
@@ -269,8 +269,8 @@ func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			var putBodies [][]byte
 			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
-			client := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
-			g := groupBuilder(client, false, false)
+			jamfClient := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
+			g := newGroupBuilder(jamfClient, false, false)
 
 			_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 			if status.Code(err) != testCase.wantCode {
@@ -290,8 +290,8 @@ func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
 }
 
 func TestGroupGrant_Group404_MapsToNotFound(t *testing.T) {
-	client := newTestJamfClient(t, groupNotFoundHandler(t))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupNotFoundHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -307,11 +307,11 @@ func TestGroupGrant_Group404_MapsToNotFound(t *testing.T) {
 // must reject it with FailedPrecondition before writing.
 func TestGroupGrant_AccountFullAccess_Rejected(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, routeByPath(
+	jamfClient := newTestJamfClient(t, routeByPath(
 		rawGroupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies),
 		accountAccessLevelHandler("Full Access"),
 	))
-	g := groupBuilder(client, false, false)
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -329,11 +329,11 @@ func TestGroupGrant_AccountFullAccess_Rejected(t *testing.T) {
 // account lookup 404ing.
 func TestGroupGrant_AccountNotFound_MapsToNotFound(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, routeByPath(
+	jamfClient := newTestJamfClient(t, routeByPath(
 		rawGroupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies),
 		accountNotFoundHandler(t),
 	))
-	g := groupBuilder(client, false, false)
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -348,8 +348,8 @@ func TestGroupGrant_AccountNotFound_MapsToNotFound(t *testing.T) {
 }
 
 func TestGroupGrant_NonUserAccountPrincipal_Rejected(t *testing.T) {
-	client := newTestJamfClient(t, failOnCallHandler(t))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, failOnCallHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	_, _, err := g.Grant(context.Background(), groupPrincipal(t, 99), groupEntitlement(t, 7))
 	if err == nil {
@@ -362,8 +362,8 @@ func TestGroupGrant_NonUserAccountPrincipal_Rejected(t *testing.T) {
 
 func TestGroupRevoke_Success(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -389,8 +389,8 @@ func TestGroupRevoke_Success(t *testing.T) {
 
 func TestGroupRevoke_LastMember_ExplicitEmptyMembersElement(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{42}}, &putBodies))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{42}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	if _, err := g.Revoke(context.Background(), gr); err != nil {
@@ -406,8 +406,8 @@ func TestGroupRevoke_LastMember_ExplicitEmptyMembersElement(t *testing.T) {
 
 func TestGroupRevoke_NotAMember_MapsToGrantAlreadyRevoked(t *testing.T) {
 	var putBodies [][]byte
-	client := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -441,8 +441,8 @@ func TestGroupRevoke_ReadsMembersFromProAPI(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			var putBodies [][]byte
 			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
-			client := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
-			g := groupBuilder(client, false, false)
+			jamfClient := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
+			g := newGroupBuilder(jamfClient, false, false)
 
 			annos, err := g.Revoke(context.Background(), groupRevokeGrant(t, 7, 42))
 			if status.Code(err) != testCase.wantCode {
@@ -465,8 +465,8 @@ func TestGroupRevoke_ReadsMembersFromProAPI(t *testing.T) {
 }
 
 func TestGroupRevoke_Group404_MapsToGrantAlreadyRevoked(t *testing.T) {
-	client := newTestJamfClient(t, groupNotFoundHandler(t))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, groupNotFoundHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -479,8 +479,8 @@ func TestGroupRevoke_Group404_MapsToGrantAlreadyRevoked(t *testing.T) {
 }
 
 func TestGroupRevoke_NonUserAccountPrincipal_Rejected(t *testing.T) {
-	client := newTestJamfClient(t, failOnCallHandler(t))
-	g := groupBuilder(client, false, false)
+	jamfClient := newTestJamfClient(t, failOnCallHandler(t))
+	g := newGroupBuilder(jamfClient, false, false)
 
 	gr := groupRevokeGrantForPrincipal(t, 7, groupPrincipal(t, 99))
 	_, err := g.Revoke(context.Background(), gr)
@@ -493,7 +493,7 @@ func TestGroupRevoke_NonUserAccountPrincipal_Rejected(t *testing.T) {
 }
 
 // groupRevokeGrant builds a *v2.Grant naming groupID's member entitlement and
-// userID as a userAccount principal, as role.go/userGroup.go's own tests do.
+// userID as a userAccount principal, as role.go/user_group.go's own tests do.
 func groupRevokeGrant(t *testing.T, groupID int, userID int) *v2.Grant {
 	t.Helper()
 	return groupRevokeGrantForPrincipal(t, groupID, userAccountPrincipal(t, userID))
@@ -508,16 +508,16 @@ func groupRevokeGrantForPrincipal(t *testing.T, groupID int, principal *v2.Resou
 // read would 404 and fail the sync.
 func TestGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 	const memberCount = 1500
-	members := make([]jamf.BaseType, 0, memberCount)
+	members := make([]client.BaseType, 0, memberCount)
 	for _, id := range idRange(1, memberCount) {
-		members = append(members, jamf.BaseType{ID: id})
+		members = append(members, client.BaseType{ID: id})
 	}
-	fixture := newAdminFixture(t, nil, []jamf.Group{{BaseType: jamf.BaseType{ID: 5, Name: "Test Group"}, Members: members}})
-	builder := groupBuilder(fixture.client(), false, false)
+	fixture := newAdminFixture(t, nil, []client.Group{{BaseType: client.BaseType{ID: 5, Name: "Test Group"}, Members: members}})
+	builder := newGroupBuilder(fixture.client(), false, false)
 	resource := groupPrincipal(t, 5)
 	// Fresh reads keep the HTTP cache from hiding the Jamf reads this test counts.
 	freshGrants := func(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
-		return builder.Grants(jamf.WithFreshReads(ctx), resource, attrs)
+		return builder.Grants(client.WithFreshReads(ctx), resource, attrs)
 	}
 	const groupReads = "/JSSResource/accounts/groupid/"
 
@@ -555,19 +555,19 @@ func TestGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 
 // A Custom group with a site: its member, role and site grants all come from one group read.
 func TestGroupGrants_EmitsRoleAndSiteGrantsFromTheSameRead(t *testing.T) {
-	customGroup := jamf.Group{
-		BaseType:     jamf.BaseType{ID: 30, Name: "group30"},
+	customGroup := client.Group{
+		BaseType:     client.BaseType{ID: 30, Name: "group30"},
 		PrivilegeSet: privilegeSetCustom,
-		Privileges: jamf.Privileges{
+		Privileges: client.Privileges{
 			JSSObjects: []string{"Read Users", "Not In Catalog"},
 			Recon:      []string{"Read Computers", "Read Users"},
 		},
-		Site:    jamf.BaseType{ID: 3},
-		Members: []jamf.BaseType{{ID: 10}, {ID: 11}},
+		Site:    client.BaseType{ID: 3},
+		Members: []client.BaseType{{ID: 10}, {ID: 11}},
 	}
-	fixture := newAdminFixture(t, nil, []jamf.Group{customGroup})
+	fixture := newAdminFixture(t, nil, []client.Group{customGroup})
 	fixture.catalog = []string{"Delete Users", "Read Computers", "Read Users"}
-	builder := groupBuilder(fixture.client(), true, true)
+	builder := newGroupBuilder(fixture.client(), true, true)
 
 	grants, _ := collectGrants(t, builder.Grants, groupPrincipal(t, customGroup.ID), newMemorySessionStore())
 
@@ -590,17 +590,17 @@ func TestGroupGrants_EmitsRoleAndSiteGrantsFromTheSameRead(t *testing.T) {
 
 // An Administrator group gets its set grant and each catalog privilege Jamf lists for it; only the privileges are immutable.
 func TestGroupGrants_BuiltInSetEmitsImmutablePrivileges(t *testing.T) {
-	adminGroup := jamf.Group{
-		BaseType:     jamf.BaseType{ID: 31, Name: "group31"},
+	adminGroup := client.Group{
+		BaseType:     client.BaseType{ID: 31, Name: "group31"},
 		PrivilegeSet: privilegeSetAdministrator,
-		Privileges: jamf.Privileges{
+		Privileges: client.Privileges{
 			JSSObjects: []string{"Read Users", "Not In Catalog"},
 			Recon:      []string{"Read Computers"},
 		},
 	}
-	fixture := newAdminFixture(t, nil, []jamf.Group{adminGroup})
+	fixture := newAdminFixture(t, nil, []client.Group{adminGroup})
 	fixture.catalog = []string{"Delete Users", "Read Computers", "Read Users"}
-	builder := groupBuilder(fixture.client(), true, false)
+	builder := newGroupBuilder(fixture.client(), true, false)
 
 	grants, _ := collectGrants(t, builder.Grants, groupPrincipal(t, adminGroup.ID), newMemorySessionStore())
 
