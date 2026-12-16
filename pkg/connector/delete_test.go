@@ -24,7 +24,7 @@ func TestDelete_NotFoundIsAlreadyDeletedOnlyWithTheVendorCode(t *testing.T) {
 			deletePath: "/api/v1/accounts/42",
 			vendorCode: "INVALID_ID",
 			delete: func(jamfClient *client.Client) error {
-				_, err := newUserAccountBuilder(jamfClient).Delete(context.Background(), &v2.ResourceId{ResourceType: userAccountResourceType.Id, Resource: "42"}, nil)
+				_, err := newUserAccountBuilder(jamfClient, false, false, true).Delete(context.Background(), &v2.ResourceId{ResourceType: userAccountResourceType.Id, Resource: "42"}, nil)
 				return err
 			},
 		},

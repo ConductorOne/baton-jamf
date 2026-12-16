@@ -1,6 +1,6 @@
 # baton-jamf
 
-`baton-jamf` is a connector for Jamf built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It communicates with the Jamf API to sync data about users, user accounts, groups, user groups, roles, sites, and managed devices, and can provision Jamf accounts (create/delete) and grant/revoke access to groups, user groups, roles, sites, and managed devices.
+`baton-jamf` is a connector for Jamf built using the [Baton SDK](https://github.com/conductorone/baton-sdk). It communicates with the Jamf API to sync data about users, user accounts, groups, user groups, roles, privileges, sites, and managed devices, and can provision Jamf accounts (create/delete) and grant/revoke access to groups, user groups, roles, privileges, sites, and managed devices.
 
 Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the project in general.
 
@@ -11,7 +11,7 @@ Check out [Baton](https://github.com/conductorone/baton-sdk) to learn more the p
 | Sync | Yes |
 | Account Creation (Users, User Accounts) | Yes — one type per connector instance, see `create-account-resource-type` below |
 | Account Deletion (Users, User Accounts) | Yes — except the user account the connector authenticates with |
-| Provisioning (Grant/Revoke) | Yes — Groups (`userAccount` principal only, Group Access accounts only), User Groups (static groups only), Sites (`user` principal only), Managed Devices (`assigned`, `user` principal only, opt-in — see Data Model below), Roles (built-in privilege sets and individual privileges, `userAccount`/`group` principal, see below). |
+| Provisioning (Grant/Revoke) | Yes — Groups (`userAccount` principal only, Group Access accounts only), User Groups (static groups only), Sites (`user` principal only), Managed Devices (`assigned`, `user` principal only, opt-in — see Data Model below), Roles (the built-in privilege sets, plus individual privileges unless `--jamf-split-privileges` is on) and Privileges (individual privileges, only with `--jamf-split-privileges` on), `userAccount`/`group` principal, see below. |
 
 Account creation/deletion and Grant/Revoke all require `-p`/`$BATON_PROVISIONING` to be set; without it the connector only syncs.
 
@@ -37,12 +37,13 @@ The Administrator privilege set covers everything. For least privilege, grant:
 | Sync user accounts and groups | `Read Accounts` |
 | Sync user groups | `Read Static User Groups`, `Read Smart User Groups` (Smart is only needed when smart groups exist — it's checked per group) |
 | Sync sites | `Read Sites`, `Read Accounts` |
-| Sync roles | `Read API Roles`, `Read Accounts` |
+| Sync roles | `Read Accounts`, plus `Read API Roles` unless `--jamf-split-privileges` is on |
+| Sync privileges (only with `--jamf-split-privileges` on) | `Read API Roles`, `Read Accounts` |
 | Sync managed devices (opt-in) | `Read Computers`, `Read Mobile Devices` |
 | Create/delete users | `Create User` and `Read User` (the connector reads the user back after creating); `Delete User` |
 | Create/delete user accounts | `Create Accounts` and `Read Accounts`; `Delete Accounts` |
 | Group Grant/Revoke (`userAccount` principal) | `Read Accounts`, `Update Accounts`, `Read Account Groups` |
-| Role Grant/Revoke (`userAccount`/`group` principal) | `Read Accounts`, `Update Accounts` (`Read API Roles` is not needed for writes) |
+| Role and privilege Grant/Revoke (`userAccount`/`group` principal) | `Read Accounts`, `Update Accounts` (`Read API Roles` is not needed for writes) |
 | User Group Grant/Revoke (static group) | `Read Static User Groups`, `Update Static User Groups` |
 | Site Grant/Revoke (`user` principal) | `Read User`, `Update User` |
 | Managed Device Grant/Revoke | Computers: `Read Computers`, `Update Computers`, `Read User`. Mobile devices: `Read Mobile Devices`, `Update Mobile Devices`, `Read User`, plus `Assign Users to Mobile Devices` to Grant (clearing the assignee on Revoke doesn't need it) |
@@ -83,24 +84,55 @@ have their username set directly — Jamf derives the assignee's name, email
 and phone from the directory automatically, and Revoke clears all of them
 together by clearing the username.
 
-Role Grant/Revoke sets or clears a `userAccount` or `group`'s role. All three
-built-in privilege sets (`Administrator`, `Auditor`, `Enrollment Only`) and
-every individual privilege are grantable — `Custom` itself is not a role you
-grant directly. Granting a set displaces whichever one the principal
-previously held. Revoke moves the principal to `Custom` with only the
-`Read License Information` privilege, which can't be revoked itself.
-Individual privileges can
-only be granted while the principal's `privilege_set` is already `Custom`:
-the flow is Revoke the current set first (which moves it to Custom), then
-Grant the individual privileges — granting a built-in set again later leaves
-Custom and discards those individual privileges. A principal with a built-in
-set already holds each of its privileges: granting one succeeds without a
-change, and revoking one fails with "its privilege set includes it; change the
-privilege set instead". Group Access accounts are
-not supported for Role Grant/Revoke — their rights come from their groups, so
-assign the role to the group instead. Changing a Full or Site Access
-account's role removes it from any admin group it belonged to. A write rejected for the connector's own Jamf
+Role and privilege Grant/Revoke set or clear a `userAccount` or `group`'s
+access. A principal shows its built-in set and, with `--jamf-split-privileges`
+on, `Custom` when it holds individual privileges besides
+`Read License Information`. Granting a built-in set displaces whichever role
+the principal previously held. Revoking a role moves the principal to `Custom`
+with only the `Read License Information` privilege, which can't be revoked
+itself. Individual privileges can only be granted while the principal's
+`privilege_set` is already `Custom`: Revoke the current role first (which moves
+it to Custom), then Grant the individual privileges — granting a built-in set
+again later leaves Custom and discards those individual privileges. With
+`--jamf-split-privileges` on, revoking `Custom` works the same way, and
+granting `Custom` fails with `"Custom" can't be granted directly; revoke the
+principal's current role, then grant the individual privileges`. A principal
+with a built-in set already holds each of its privileges: granting one succeeds
+without a change, and revoking one fails with `its privilege set includes it;
+change the privilege set instead`. Changing the role or privileges of a Group
+Access account fails with `has Group Access, so its rights come from its
+groups; change them on the group instead.` Changing a Full or Site Access
+account's role or privileges removes it from any admin group it belonged to. A write rejected for the connector's own Jamf
 account is reported as a permission error.
+
+`--jamf-split-privileges` (`$BATON_JAMF_SPLIT_PRIVILEGES`, "Split privilege
+sets and privileges" in C1) changes the resource model. Turning it on moves
+every individual privilege from the `role` resource type to its own `privilege`
+resource type: C1 deletes their `role` entitlements and grants and creates new
+`privilege` ones, and the entitlements' settings and grant history don't carry
+over. Turning it off moves them back to `role`; don't count on their earlier
+settings or grant history coming back. C1 holds the first sync after either
+change behind a "drop detected" banner and applies it only after someone clicks
+**Confirm changes** there.
+
+New cloud-hosted connectors created in C1 start with it on and the `privilege`
+resource type selected. Existing connectors, self-hosted
+connectors, and connectors created through the C1 API or Terraform without
+setting the field keep it off (privileges stay in `role`) until it is turned on.
+The settings form of an existing connector can show it checked anyway; clear it
+before saving to keep the current model.
+
+To turn it on for an existing connector, select the `privilege` resource type in
+the connector's sync configuration, then turn the field on. Selecting
+`privilege` while the field is off changes nothing. If the field is on while
+`role` is synced and `privilege` isn't, the sync fails in Validate with
+`InvalidArgument`:
+`"Split privilege sets and privileges" is on but the Privilege resource type isn't selected`.
+A self-hosted connector running as a service gets its resource types from C1
+with each sync, so it can't detect this: its sync removes every individual
+privilege and who holds it, and nothing replaces them. A run not connected to C1
+that sets `--sync-resource-types` must include `privilege` when it includes
+`role`.
 
 ## Sync cost
 
@@ -109,14 +141,15 @@ Requests per full sync:
 | Resource type | Requests |
 |---|---|
 | `user` | max(1, ⌈users / 1000⌉) |
-| `userAccount` | max(1, ⌈accounts / 100⌉) |
+| `userAccount` | max(1, ⌈accounts / 100⌉), plus max(1, ⌈accounts / 10⌉) and one read per account when `role` is synced, or `privilege` with `--jamf-split-privileges` on |
 | `group` | 1, plus one read per group |
 | `userGroup` | 1, plus one read per user group |
 | `site` | 1, plus per site ⌈users / 1000⌉ + 1, ⌈user groups / 1000⌉ + 1 and max(1, ⌈accounts / 100⌉), each only when `user`, `userGroup` or `userAccount` is synced |
-| `role` | 1, plus max(1, ⌈accounts / 10⌉) and one read per account, when `userAccount` is synced |
+| `privilege` | 1 when `--jamf-split-privileges` is on, otherwise none |
+| `role` | 1 when `--jamf-split-privileges` is off, otherwise none |
 | `managedDevice` | max(1, ⌈computers / 100⌉) + max(1, ⌈mobile devices / 100⌉) for the device list, plus max(1, ⌈computers / 1000⌉) + max(1, ⌈mobile devices / 1000⌉) for the grants |
 
-Validation adds one request, plus one token request per new process (each Lambda container) and each time the token expires. Most SDK calls make one request; the largest is a `role` grants page of accounts, which reads each one's details (up to 11). A group or user group detail comes back whole, so that read grows with the size of the group. For example, 50,000 users, 1,000 accounts, 50 groups, 200 user groups, 20 sites holding the users and 20,000 devices come to roughly 1,800 requests; sync time is about that count times the instance's API response time.
+Validation adds one request, plus one token request per new process (each Lambda container) and each time the token expires. Most SDK calls make one request; the largest is a `userAccount` grants page, which reads each account's details (up to 11). A group or user group detail comes back whole, so that read grows with the size of the group. For example, 50,000 users, 1,000 accounts, 50 groups, 200 user groups, 20 sites holding the users and 20,000 devices come to roughly 1,800 requests; sync time is about that count times the instance's API response time.
 
 ## Account creation
 
@@ -136,7 +169,7 @@ The login is required (C1 sets it automatically), and so is `access_level` for a
 - `access_level` decides which grants work once the account exists: `Group Access`
   for an account that gets access from Jamf admin groups (grant the Group
   entitlement), `Full Access` for an account that gets roles or privileges (grant
-  the Role entitlement).
+  the Role or Privilege entitlement).
 - C1 mappings are CEL expressions. To choose `access_level` from what was requested,
   map it to
   `requested_entitlement.app_resource_type == "group" ? "Group Access" : "Full Access"`
@@ -185,11 +218,12 @@ baton resources
 - Groups
 - User Accounts
 - User Groups
-- Roles
+- Roles (the built-in privilege sets, plus individual privileges unless `--jamf-split-privileges` is on)
+- Privileges (only with `--jamf-split-privileges` on)
 - Sites
 - Managed Devices — opt-in in C1, for cloud-hosted and self-hosted connectors
   alike. A run not connected to C1 syncs it unless `--sync-resource-types`/`$BATON_SYNC_RESOURCE_TYPES` leaves
-  it out (e.g. `user,userAccount,group,userGroup,role,site`).
+  it out (e.g. `user,userAccount,group,userGroup,role,privilege,site`).
   Provisioning for devices is only available when `managedDevice` is
   included in the sync.
 
@@ -229,6 +263,7 @@ Flags:
       --instance-url string                 required: Base URL of your Jamf Pro instance, including https:// (for example https://yourcompany.jamfcloud.com) ($BATON_INSTANCE_URL)
       --jamf-client-id string               required: Client ID of a Jamf Pro API client ($BATON_JAMF_CLIENT_ID)
       --jamf-client-secret string           required: Client secret of a Jamf Pro API client ($BATON_JAMF_CLIENT_SECRET)
+      --jamf-split-privileges               Changes the resource model: individual privileges move from Role to their own Privilege resource type, and C1 replaces their entitlements and grants after you confirm the sync's data drop. Select the Privilege resource type before turning this on, otherwise syncs that include Role fail. ($BATON_JAMF_SPLIT_PRIVILEGES)
       --log-format string                   The output format for logs: json, console ($BATON_LOG_FORMAT) (default "json")
       --log-level string                    The log level: debug, info, warn, error ($BATON_LOG_LEVEL) (default "info")
       --password string                     required: Password for your Jamf Pro instance ($BATON_PASSWORD)
