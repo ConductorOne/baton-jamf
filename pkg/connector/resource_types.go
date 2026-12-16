@@ -28,7 +28,7 @@ var (
 		Traits: []v2.ResourceType_Trait{
 			v2.ResourceType_TRAIT_USER,
 		},
-		Annotations: annotations.New(&v2.SkipEntitlementsAndGrants{}),
+		Annotations: annotations.New(&v2.SkipEntitlements{}, &v2.TypeScopedGrants{}),
 	}
 	siteResourceType = &v2.ResourceType{
 		Id:          "site",
@@ -49,7 +49,15 @@ var (
 		Traits: []v2.ResourceType_Trait{
 			v2.ResourceType_TRAIT_ROLE,
 		},
-		Annotations: annotations.New(&v2.SkipEntitlements{}, &v2.TypeScopedGrants{}),
+		Annotations: annotations.New(&v2.SkipEntitlements{}, &v2.SkipGrants{}),
+	}
+	privilegeResourceType = &v2.ResourceType{
+		Id:          "privilege",
+		DisplayName: "Privilege",
+		Traits: []v2.ResourceType_Trait{
+			v2.ResourceType_TRAIT_ROLE,
+		},
+		Annotations: annotations.New(&v2.SkipEntitlements{}, &v2.SkipGrants{}),
 	}
 	managedDeviceResourceType = &v2.ResourceType{
 		Id:          "managedDevice",

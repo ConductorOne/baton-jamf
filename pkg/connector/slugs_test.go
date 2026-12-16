@@ -3,7 +3,7 @@ package connector
 import "testing"
 
 // TestEntitlementSlugRegressionPin guards against an accidental rename of the
-// shared entitlement slug: it's built into every group/role/userGroup/site
+// shared entitlement slug: it's built into every group/role/privilege/userGroup/site
 // entitlement and grant ID already synced for existing customers, so a rename
 // here would silently orphan every existing grant of these types. Asserts
 // against the literal string, not memberEntitlement itself, so renaming the

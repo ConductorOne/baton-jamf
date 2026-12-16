@@ -37,7 +37,8 @@ jobs:
       BATON_USERNAME: test-user
       BATON_PASSWORD: test-pass
       BATON_INSTANCE_URL: http://localhost:8090
-      BATON_SYNC_RESOURCE_TYPES: user,group,userAccount,site,userGroup,role,managedDevice
+      BATON_SYNC_RESOURCE_TYPES: user,group,userAccount,site,userGroup,role,privilege,managedDevice
+      BATON_JAMF_SPLIT_PRIVILEGES: "true"
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -96,11 +97,29 @@ jobs:
           baton-principal: '3'
           baton-principal-type: user
           required-secrets: BATON_USERNAME,BATON_PASSWORD
+      - name: Grant/Revoke role with split privileges off
+        uses: ConductorOne/github-workflows/actions/sync-test@v4
+        env:
+          BATON_JAMF_SPLIT_PRIVILEGES: "false"
+        with:
+          connector: ./baton-jamf
+          baton-entitlement: 'role:Update User:member'
+          baton-principal: '103'
+          baton-principal-type: userAccount
+          required-secrets: BATON_USERNAME,BATON_PASSWORD
+      - name: Grant/Revoke privilege
+        uses: ConductorOne/github-workflows/actions/sync-test@v4
+        with:
+          connector: ./baton-jamf
+          baton-entitlement: 'privilege:Update User:member'
+          baton-principal: '103'
+          baton-principal-type: userAccount
+          required-secrets: BATON_USERNAME,BATON_PASSWORD
       - name: Grant/Revoke role
         uses: ConductorOne/github-workflows/actions/sync-test@v4
         with:
           connector: ./baton-jamf
-          baton-entitlement: 'role:Update User:member'
+          baton-entitlement: 'role:Auditor:member'
           baton-principal: '103'
           baton-principal-type: userAccount
           required-secrets: BATON_USERNAME,BATON_PASSWORD

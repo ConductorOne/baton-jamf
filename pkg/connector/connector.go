@@ -13,6 +13,8 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/connectorbuilder"
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
 	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type Connector struct {
@@ -25,10 +27,14 @@ type Connector struct {
 	// types regardless of the configured target.
 	accountProvisioningTarget string
 
+	splitPrivileges bool
+
 	// Whether the sync includes each type: the grants that point at it, and the reads they need, depend on that.
+	// syncPrivileges covers the privilege grants: the privilege type with splitPrivileges, otherwise role.
 	syncUsers          bool
 	syncUserGroups     bool
 	syncRoles          bool
+	syncPrivileges     bool
 	syncSites          bool
 	syncUserAccounts   bool
 	syncManagedDevices bool
@@ -76,13 +82,19 @@ func New(ctx context.Context, cc *cfg.Jamf, opts *cli.ConnectorOpts) (connectorb
 	if accountProvisioningTarget == "" {
 		accountProvisioningTarget = userResourceType.Id
 	}
+	syncPrivileges := opts.WillSyncResourceType(roleResourceType.Id)
+	if cc.JamfSplitPrivileges {
+		syncPrivileges = opts.WillSyncResourceType(privilegeResourceType.Id)
+	}
 
 	return &Connector{
 		client:                    jamfClient,
 		accountProvisioningTarget: accountProvisioningTarget,
+		splitPrivileges:           cc.JamfSplitPrivileges,
 		syncUsers:                 opts.WillSyncResourceType(userResourceType.Id),
 		syncUserGroups:            opts.WillSyncResourceType(userGroupResourceType.Id),
 		syncRoles:                 opts.WillSyncResourceType(roleResourceType.Id),
+		syncPrivileges:            syncPrivileges,
 		syncSites:                 opts.WillSyncResourceType(siteResourceType.Id),
 		syncUserAccounts:          opts.WillSyncResourceType(userAccountResourceType.Id),
 		syncManagedDevices:        opts.WillSyncResourceType(managedDeviceResourceType.Id),
@@ -92,13 +104,21 @@ func New(ctx context.Context, cc *cfg.Jamf, opts *cli.ConnectorOpts) (connectorb
 func (c *Connector) Metadata(ctx context.Context) (*v2.ConnectorMetadata, error) {
 	return &v2.ConnectorMetadata{
 		DisplayName: "Jamf",
-		Description: "Connector syncing groups, users, user accounts, user groups, sites, roles, and managed devices from Jamf Pro to Baton, " +
-			"with Grant/Revoke for groups, user groups, roles, sites and managed devices, and account provisioning (create/delete) for users and user accounts",
+		Description: "Connector syncing groups, users, user accounts, user groups, sites, roles, privileges, and managed devices from Jamf Pro to Baton, " +
+			"with Grant/Revoke for groups, user groups, roles, privileges, sites and managed devices, and account provisioning (create/delete) for users and user accounts",
 		AccountCreationSchema: c.accountCreationSchema(),
 	}, nil
 }
 
 func (c *Connector) Validate(ctx context.Context) (annotations.Annotations, error) {
+	// With the field on, a sync of role without privilege would drop every individual privilege.
+	if c.splitPrivileges && c.syncRoles && !c.syncPrivileges {
+		return nil, status.Error(codes.InvalidArgument,
+			"baton-jamf: \"Split privilege sets and privileges\" is on but the Privilege resource type isn't selected, "+
+				"so this sync would remove every individual privilege; "+
+				"select Privilege in the connector's sync configuration, or turn \"Split privilege sets and privileges\" off")
+	}
+
 	tokenDetails, annos, err := c.client.GetTokenDetails(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("baton-jamf: error fetching token details: %w", err)
@@ -113,11 +133,12 @@ func (c *Connector) Validate(ctx context.Context) (annotations.Annotations, erro
 func (c *Connector) ResourceSyncers(ctx context.Context) []connectorbuilder.ResourceSyncerV2 {
 	return []connectorbuilder.ResourceSyncerV2{
 		c.userSyncer(),
-		newGroupBuilder(c.client, c.syncRoles, c.syncSites),
+		newGroupBuilder(c.client, c.syncRoles, c.syncPrivileges, c.syncSites, c.splitPrivileges),
 		c.userAccountSyncer(),
 		newUserGroupBuilder(c.client),
 		newSiteBuilder(c.client, c.syncUsers, c.syncUserGroups, c.syncUserAccounts),
-		newRoleBuilder(c.client, c.syncUserAccounts),
+		newRoleBuilder(c.client, c.splitPrivileges),
+		newPrivilegeBuilder(c.client, c.splitPrivileges),
 		newManagedDeviceBuilder(c.client, c.syncUsers),
 	}
 }
@@ -148,7 +169,7 @@ func (c *Connector) userSyncer() connectorbuilder.ResourceSyncerV2 {
 // "userAccount". See provisionableUserBuilder for why only ever registering one
 // target as an AccountManagerV2 matters.
 func (c *Connector) userAccountSyncer() connectorbuilder.ResourceSyncerV2 {
-	base := newUserAccountBuilder(c.client)
+	base := newUserAccountBuilder(c.client, c.syncRoles, c.syncPrivileges, c.splitPrivileges)
 	if c.userAccountProvisioningActive() {
 		return &provisionableUserAccountBuilder{base}
 	}
