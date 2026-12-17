@@ -20,10 +20,12 @@ import (
 const memberEntitlement = "member"
 
 type groupBuilder struct {
-	resourceType *v2.ResourceType
-	client       *client.Client
-	syncRoles    bool
-	syncSites    bool
+	resourceType    *v2.ResourceType
+	client          *client.Client
+	syncRoles       bool
+	syncPrivileges  bool
+	syncSites       bool
+	splitPrivileges bool
 }
 
 func (g *groupBuilder) ResourceType(_ context.Context) *v2.ResourceType {
@@ -84,7 +86,7 @@ func (g *groupBuilder) StaticEntitlements(_ context.Context, _ rs.SyncOpAttrs) (
 	}, nil, nil
 }
 
-// Grants emits the group's members, the roles it holds and its site, paged by grant ID.
+// Grants emits the group's members, the role (privilege set) and privileges it holds and its site, paged by grant ID.
 func (g *groupBuilder) Grants(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	groupId, err := strconv.Atoi(resource.Id.Resource)
 	if err != nil {
@@ -131,8 +133,8 @@ func (g *groupBuilder) grantsPage(ctx context.Context, store sessions.SessionSto
 	return page, nextCursor, annos, nil
 }
 
-// groupGrants returns the page after cursor of one group's grants: its members, then the roles and the site it holds.
-// The annotations are the privilege catalog read's, when it read the catalog.
+// groupGrants returns the page after cursor of one group's grants: its members, then the role (privilege set),
+// privileges and site it holds. The annotations are the privilege catalog read's, when it read the catalog.
 func (g *groupBuilder) groupGrants(
 	ctx context.Context,
 	store sessions.SessionStore,
@@ -146,14 +148,18 @@ func (g *groupBuilder) groupGrants(
 		grants = append(grants, grant.NewGrant(resource, memberEntitlement, account))
 	}
 
+	if held := heldPrivilegeSet(group.PrivilegeSet, &group.Privileges, g.splitPrivileges); g.syncRoles && held != "" {
+		grants = append(grants, roleGrant(held, resource.Id))
+	}
+
 	var annos annotations.Annotations
-	if g.syncRoles {
+	if g.syncPrivileges {
 		catalog, catalogAnnos, err := privilegeCatalogSet(ctx, store, g.client)
 		if err != nil {
 			return nil, "", nil, err
 		}
 		annos = catalogAnnos
-		grants = append(grants, principalRoleGrants(resource.Id, group.PrivilegeSet, &group.Privileges, catalog)...)
+		grants = append(grants, principalPrivilegeGrants(resource.Id, group.PrivilegeSet, &group.Privileges, catalog, g.splitPrivileges)...)
 	}
 
 	// Jamf reports a site id of -1 for none.
@@ -282,11 +288,13 @@ func (g *groupBuilder) readGroupMembers(ctx context.Context, groupID int) (*clie
 	return &client.Group{BaseType: client.BaseType{ID: groupID, Name: proGroup.Name}, Members: members}, annos, nil
 }
 
-func newGroupBuilder(jamfClient *client.Client, syncRoles, syncSites bool) *groupBuilder {
+func newGroupBuilder(jamfClient *client.Client, syncRoles, syncPrivileges, syncSites, splitPrivileges bool) *groupBuilder {
 	return &groupBuilder{
-		resourceType: groupResourceType,
-		client:       jamfClient,
-		syncRoles:    syncRoles,
-		syncSites:    syncSites,
+		resourceType:    groupResourceType,
+		client:          jamfClient,
+		syncRoles:       syncRoles,
+		syncPrivileges:  syncPrivileges,
+		syncSites:       syncSites,
+		splitPrivileges: splitPrivileges,
 	}
 }
