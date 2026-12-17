@@ -93,6 +93,11 @@ func TestUserAccountResourceDisplayNameFallback(t *testing.T) {
 			account:  client.UserAccount{BaseType: client.BaseType{ID: 2, Name: "jappleseed"}, Email: "john@example.com"},
 			wantName: "jappleseed",
 		},
+		{
+			name:     "no full name and no username does not reach the email",
+			account:  client.UserAccount{BaseType: client.BaseType{ID: 3}, Email: "john@example.com"},
+			wantName: "",
+		},
 	}
 
 	for _, tc := range cases {
