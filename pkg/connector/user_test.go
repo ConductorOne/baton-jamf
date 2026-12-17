@@ -7,10 +7,7 @@ import (
 )
 
 // TestUserResourceDisplayNameFallback pins the display-name ladder on directory
-// users. Jamf's full_name is optional on a directory user and empty on every
-// user the connector itself creates, since the create profile does not require
-// one — so the username, which Jamf does require, is what keeps the resource
-// from rendering nameless.
+// users: full_name, then the username, then the email.
 func TestUserResourceDisplayNameFallback(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -47,11 +44,11 @@ func TestUserResourceDisplayNameFallback(t *testing.T) {
 	}
 }
 
-// TestUserResourceEmptyFullNameLeavesNameFieldsEmpty records that a directory
-// user without a full name carries a display name but no first_name or
-// last_name: SplitFullName splits the empty full_name, and the username that
-// supplies the display name is never split into the profile. Reading those two
-// empty fields as a missing display name is the misreading this pins against.
+// TestUserResourceEmptyFullNameLeavesNameFieldsEmpty pins that a directory user
+// with no full name still gets a display name, and that first_name, last_name
+// and full_name stay in the profile as empty strings rather than dropping out
+// of it. Reading those empty fields as a missing display name is the misreading
+// this guards against.
 func TestUserResourceEmptyFullNameLeavesNameFieldsEmpty(t *testing.T) {
 	got, err := userResource(&client.User{
 		BaseType: client.BaseType{ID: 4, Name: "jappleseed"},
@@ -64,20 +61,22 @@ func TestUserResourceEmptyFullNameLeavesNameFieldsEmpty(t *testing.T) {
 		t.Fatalf("display name: got %q, want %q", got.GetDisplayName(), "jappleseed")
 	}
 
-	profile := got.GetProfile().AsMap()
-	for _, field := range []string{"first_name", "last_name"} {
-		if value, _ := profile[field].(string); value != "" {
-			t.Errorf("profile %s: got %q, want empty", field, value)
+	fields := got.GetProfile().GetFields()
+	for _, field := range []string{"first_name", "last_name", profileFieldFullName} {
+		value, ok := fields[field]
+		if !ok {
+			t.Errorf("profile %s: missing", field)
+			continue
 		}
-	}
-	if value, _ := profile[profileFieldFullName].(string); value != "" {
-		t.Errorf("profile %s: got %q, want empty", profileFieldFullName, value)
+		if value.GetStringValue() != "" {
+			t.Errorf("profile %s: got %q, want empty", field, value.GetStringValue())
+		}
 	}
 }
 
 // TestUserAccountResourceDisplayNameFallback pins the console-account ladder,
-// which has two tiers rather than three: a Jamf console account cannot exist
-// without a username, so there is no email tier to fall through to.
+// which has two tiers rather than three: full_name, then the username, with no
+// email tier to fall through to.
 func TestUserAccountResourceDisplayNameFallback(t *testing.T) {
 	cases := []struct {
 		name     string
