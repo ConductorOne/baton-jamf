@@ -113,6 +113,14 @@ func (r *roleBuilder) Grants(_ context.Context, _ *v2.Resource, _ resource.SyncO
 func (r *roleBuilder) Grant(ctx context.Context, principal *v2.Resource, entitlement *v2.Entitlement) ([]*v2.Grant, annotations.Annotations, error) {
 	target := entitlement.Resource.Id.Resource
 	if target == privilegeSetCustom {
+		jamfPrincipal, annos, err := getRolePrincipal(ctx, r.client, principal.Id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if heldPrivilegeSet(jamfPrincipal.privilegeSet, &jamfPrincipal.privileges, true) == privilegeSetCustom {
+			annos.Update(&v2.GrantAlreadyExists{})
+			return []*v2.Grant{grant.NewGrant(entitlement.Resource, memberEntitlement, principal.Id)}, annos, nil
+		}
 		return nil, nil, status.Errorf(codes.InvalidArgument,
 			"baton-jamf: %q can't be granted directly; revoke the principal's current role, then grant the individual privileges", privilegeSetCustom)
 	}
@@ -166,7 +174,7 @@ func (r *roleBuilder) Revoke(ctx context.Context, gr *v2.Grant) (annotations.Ann
 	}
 	// Skipped when it no longer holds target, so a stale grant doesn't wipe the set it holds now.
 	// A role:Custom grant synced while the field was on still revokes after it's turned off.
-	if heldPrivilegeSet(jamfPrincipal.privilegeSet, &jamfPrincipal.privileges, r.splitPrivileges || target == privilegeSetCustom) != target {
+	if heldPrivilegeSet(jamfPrincipal.privilegeSet, &jamfPrincipal.privileges, true) != target {
 		annos.Update(&v2.GrantAlreadyRevoked{})
 		return annos, nil
 	}

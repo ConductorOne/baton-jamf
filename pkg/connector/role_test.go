@@ -487,12 +487,47 @@ func TestRoleRevoke_NonUserAccountOrGroupPrincipal_Rejected(t *testing.T) {
 	}
 }
 
-// Custom isn't granted directly; without the guard the Grant would add a privilege named "Custom".
-func TestRoleGrant_Custom_Rejected(t *testing.T) {
-	builder := newRoleBuilder(newTestJamfClient(t, failOnCallHandler(t)), true)
-	_, _, err := builder.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, privilegeSetCustom))
-	if status.Code(err) != codes.InvalidArgument {
-		t.Errorf("expected InvalidArgument, got %v", err)
+// Custom can't be granted; a principal that already holds it reports the grant as existing.
+func TestRoleGrant_Custom(t *testing.T) {
+	for _, testCase := range []struct {
+		name       string
+		account    client.UserAccount
+		wantExists bool
+	}{
+		{"already holds Custom", client.UserAccount{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{
+			JSSObjects: []string{"Read User"}, JSSSettings: []string{privilegeReadLicenseInformation},
+		}}, true},
+		{"only Read License Information", client.UserAccount{PrivilegeSet: privilegeSetCustom, Privileges: client.Privileges{
+			JSSSettings: []string{privilegeReadLicenseInformation},
+		}}, false},
+		{"built-in set", client.UserAccount{PrivilegeSet: privilegeSetAuditor}, false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var putBodies [][]byte
+			jamfClient := newTestJamfClient(t, accountRoleHandler(t, 42, "jappleseed", []client.UserAccount{testCase.account}, &putBodies))
+			builder := newRoleBuilder(jamfClient, true)
+
+			grants, annos, err := builder.Grant(context.Background(), userAccountPrincipal(t, 42), roleEntitlement(t, privilegeSetCustom))
+			if len(putBodies) != 0 {
+				t.Errorf("PUTs = %d, want 0", len(putBodies))
+			}
+			if !testCase.wantExists {
+				if status.Code(err) != codes.InvalidArgument {
+					t.Errorf("expected InvalidArgument, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Grant: %v", err)
+			}
+			if !annos.Contains(&v2.GrantAlreadyExists{}) {
+				t.Errorf("expected GrantAlreadyExists, got %v", annos)
+			}
+			wantID := grant.NewGrant(roleEntitlement(t, privilegeSetCustom).Resource, memberEntitlement, userAccountPrincipal(t, 42).Id).GetId()
+			if len(grants) != 1 || grants[0].GetId() != wantID {
+				t.Errorf("grants = %v, want one grant with id %s", grants, wantID)
+			}
+		})
 	}
 }
 

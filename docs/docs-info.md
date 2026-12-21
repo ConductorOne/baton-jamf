@@ -52,7 +52,7 @@ Managed Devices is off by default in C1 so existing connectors keep working afte
 | **API Client Secret** | With `api-client` | Client secret of the above API client. Exchanged for a short-lived access token (`POST /api/v1/oauth/token`), renewed the same way. |
 | **Instance URL** | Yes | Base URL of the Jamf Pro instance (e.g. `https://your-org.jamfcloud.com`). |
 | **Account Provisioning Target** | No | `user` (default) or `userAccount` — which account type `CreateAccount` is allowed to create. See the provisioning note above. |
-| **Split privilege sets and privileges** | No | Changes the resource model: individual privileges move from Role to their own Privilege resource type, and C1 replaces their entitlements and grants after you confirm the sync's data drop. Select the Privilege resource type before turning this on, otherwise syncs that include Role fail. |
+| **Split privilege sets and privileges** | No | Changes the resource model: individual privileges move from Role to their own Privilege resource type, and C1 replaces their entitlements and grants. Select the Privilege resource type before turning this on. |
 
 ### 2. How are these credentials obtained?
 
