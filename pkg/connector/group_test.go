@@ -170,7 +170,7 @@ func failOnCallHandler(t *testing.T) http.HandlerFunc {
 func TestGroupGrant_Success(t *testing.T) {
 	var putBodies [][]byte
 	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}, {10, 42}}, &putBodies))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	grants, annos, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err != nil {
@@ -195,7 +195,7 @@ func TestGroupGrant_Success(t *testing.T) {
 func TestGroupGrant_AlreadyMember_MapsToGrantAlreadyExists(t *testing.T) {
 	var putBodies [][]byte
 	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	grants, annos, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err != nil {
@@ -270,7 +270,7 @@ func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
 			var putBodies [][]byte
 			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
 			jamfClient := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
-			g := newGroupBuilder(jamfClient, false, false)
+			g := newGroupBuilder(jamfClient, false, false, false, true)
 
 			_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 			if status.Code(err) != testCase.wantCode {
@@ -291,7 +291,7 @@ func TestGroupGrant_ReadsMembersFromProAPI(t *testing.T) {
 
 func TestGroupGrant_Group404_MapsToNotFound(t *testing.T) {
 	jamfClient := newTestJamfClient(t, groupNotFoundHandler(t))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -311,7 +311,7 @@ func TestGroupGrant_AccountFullAccess_Rejected(t *testing.T) {
 		rawGroupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies),
 		accountAccessLevelHandler("Full Access"),
 	))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -333,7 +333,7 @@ func TestGroupGrant_AccountNotFound_MapsToNotFound(t *testing.T) {
 		rawGroupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies),
 		accountNotFoundHandler(t),
 	))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	_, _, err := g.Grant(context.Background(), userAccountPrincipal(t, 42), groupEntitlement(t, 7))
 	if err == nil {
@@ -349,7 +349,7 @@ func TestGroupGrant_AccountNotFound_MapsToNotFound(t *testing.T) {
 
 func TestGroupGrant_NonUserAccountPrincipal_Rejected(t *testing.T) {
 	jamfClient := newTestJamfClient(t, failOnCallHandler(t))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	_, _, err := g.Grant(context.Background(), groupPrincipal(t, 99), groupEntitlement(t, 7))
 	if err == nil {
@@ -363,7 +363,7 @@ func TestGroupGrant_NonUserAccountPrincipal_Rejected(t *testing.T) {
 func TestGroupRevoke_Success(t *testing.T) {
 	var putBodies [][]byte
 	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10, 42}}, &putBodies))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -390,7 +390,7 @@ func TestGroupRevoke_Success(t *testing.T) {
 func TestGroupRevoke_LastMember_ExplicitEmptyMembersElement(t *testing.T) {
 	var putBodies [][]byte
 	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{42}}, &putBodies))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	if _, err := g.Revoke(context.Background(), gr); err != nil {
@@ -407,7 +407,7 @@ func TestGroupRevoke_LastMember_ExplicitEmptyMembersElement(t *testing.T) {
 func TestGroupRevoke_NotAMember_MapsToGrantAlreadyRevoked(t *testing.T) {
 	var putBodies [][]byte
 	jamfClient := newTestJamfClient(t, groupHandler(t, 7, "Test Group", [][]int{{10}}, &putBodies))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -442,7 +442,7 @@ func TestGroupRevoke_ReadsMembersFromProAPI(t *testing.T) {
 			var putBodies [][]byte
 			classic := groupHandler(t, 7, "Test Group", [][]int{testCase.classicMembers}, &putBodies)
 			jamfClient := newTestJamfClient(t, proAccountGroupHandler(t, testCase.proStatus, testCase.proMemberIDs, classic))
-			g := newGroupBuilder(jamfClient, false, false)
+			g := newGroupBuilder(jamfClient, false, false, false, true)
 
 			annos, err := g.Revoke(context.Background(), groupRevokeGrant(t, 7, 42))
 			if status.Code(err) != testCase.wantCode {
@@ -466,7 +466,7 @@ func TestGroupRevoke_ReadsMembersFromProAPI(t *testing.T) {
 
 func TestGroupRevoke_Group404_MapsToGrantAlreadyRevoked(t *testing.T) {
 	jamfClient := newTestJamfClient(t, groupNotFoundHandler(t))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	gr := groupRevokeGrant(t, 7, 42)
 	annos, err := g.Revoke(context.Background(), gr)
@@ -480,7 +480,7 @@ func TestGroupRevoke_Group404_MapsToGrantAlreadyRevoked(t *testing.T) {
 
 func TestGroupRevoke_NonUserAccountPrincipal_Rejected(t *testing.T) {
 	jamfClient := newTestJamfClient(t, failOnCallHandler(t))
-	g := newGroupBuilder(jamfClient, false, false)
+	g := newGroupBuilder(jamfClient, false, false, false, true)
 
 	gr := groupRevokeGrantForPrincipal(t, 7, groupPrincipal(t, 99))
 	_, err := g.Revoke(context.Background(), gr)
@@ -513,7 +513,7 @@ func TestGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 		members = append(members, client.BaseType{ID: id})
 	}
 	fixture := newAdminFixture(t, nil, []client.Group{{BaseType: client.BaseType{ID: 5, Name: "Test Group"}, Members: members}})
-	builder := newGroupBuilder(fixture.client(), false, false)
+	builder := newGroupBuilder(fixture.client(), false, false, false, true)
 	resource := groupPrincipal(t, 5)
 	// Fresh reads keep the HTTP cache from hiding the Jamf reads this test counts.
 	freshGrants := func(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
@@ -553,7 +553,7 @@ func TestGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 	}
 }
 
-// A Custom group with a site: its member, role and site grants all come from one group read.
+// A Custom group with a site: its member, role, privilege and site grants all come from one group read.
 func TestGroupGrants_EmitsRoleAndSiteGrantsFromTheSameRead(t *testing.T) {
 	customGroup := client.Group{
 		BaseType:     client.BaseType{ID: 30, Name: "group30"},
@@ -567,7 +567,7 @@ func TestGroupGrants_EmitsRoleAndSiteGrantsFromTheSameRead(t *testing.T) {
 	}
 	fixture := newAdminFixture(t, nil, []client.Group{customGroup})
 	fixture.catalog = []string{"Delete Users", "Read Computers", "Read Users"}
-	builder := newGroupBuilder(fixture.client(), true, true)
+	builder := newGroupBuilder(fixture.client(), true, true, true, true)
 
 	grants, _ := collectGrants(t, builder.Grants, groupPrincipal(t, customGroup.ID), newMemorySessionStore())
 
@@ -579,7 +579,7 @@ func TestGroupGrants_EmitsRoleAndSiteGrantsFromTheSameRead(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s:%s|%s:%s", target.GetResourceType(), target.GetResource(), principal.GetResourceType(), principal.GetResource()))
 	}
 	slices.Sort(got)
-	want := []string{"group:30|userAccount:10", "group:30|userAccount:11", "role:Read Computers|group:30", "role:Read Users|group:30", "site:3|group:30"}
+	want := []string{"group:30|userAccount:10", "group:30|userAccount:11", "privilege:Read Computers|group:30", "privilege:Read Users|group:30", "role:Custom|group:30", "site:3|group:30"}
 	if !slices.Equal(got, want) {
 		t.Errorf("grants = %v, want %v", got, want)
 	}
@@ -588,7 +588,35 @@ func TestGroupGrants_EmitsRoleAndSiteGrantsFromTheSameRead(t *testing.T) {
 	}
 }
 
-// An Administrator group gets its set grant and each catalog privilege Jamf lists for it; only the privileges are immutable.
+// With roles synced and privileges not, a group gets its role grant, no privilege grants, and the catalog is never read.
+func TestGroupGrants_RolesWithoutPrivileges(t *testing.T) {
+	customGroup := client.Group{
+		BaseType:     client.BaseType{ID: 30, Name: "group30"},
+		PrivilegeSet: privilegeSetCustom,
+		Privileges:   client.Privileges{JSSObjects: []string{"Read Users"}},
+		Members:      []client.BaseType{{ID: 10}},
+	}
+	fixture := newAdminFixture(t, nil, []client.Group{customGroup})
+	fixture.catalog = []string{"Read Users"}
+	builder := newGroupBuilder(fixture.client(), true, false, false, true)
+
+	grants, _ := collectGrants(t, builder.Grants, groupPrincipal(t, customGroup.ID), newMemorySessionStore())
+
+	var got []string
+	for _, groupGrant := range grants {
+		got = append(got, groupGrant.GetId())
+	}
+	slices.Sort(got)
+	want := []string{"group:30:member:userAccount:10", "role:Custom:member:group:30"}
+	if !slices.Equal(got, want) {
+		t.Errorf("grant IDs = %v, want %v", got, want)
+	}
+	if reads := fixture.requestCount("/api/v1/api-role-privileges"); reads != 0 {
+		t.Errorf("catalog reads = %d, want 0", reads)
+	}
+}
+
+// An Administrator group gets its role grant and each catalog privilege Jamf lists for it; only the privileges are immutable.
 func TestGroupGrants_BuiltInSetEmitsImmutablePrivileges(t *testing.T) {
 	adminGroup := client.Group{
 		BaseType:     client.BaseType{ID: 31, Name: "group31"},
@@ -600,20 +628,71 @@ func TestGroupGrants_BuiltInSetEmitsImmutablePrivileges(t *testing.T) {
 	}
 	fixture := newAdminFixture(t, nil, []client.Group{adminGroup})
 	fixture.catalog = []string{"Delete Users", "Read Computers", "Read Users"}
-	builder := newGroupBuilder(fixture.client(), true, false)
+	builder := newGroupBuilder(fixture.client(), true, true, false, true)
 
 	grants, _ := collectGrants(t, builder.Grants, groupPrincipal(t, adminGroup.ID), newMemorySessionStore())
 
-	// Each grant as "<role> immutable=<bool>".
+	// Each grant as "<type>:<target> immutable=<bool>".
 	got := make([]string, 0, len(grants))
 	for _, memberGrant := range grants {
 		grantAnnos := annotations.Annotations(memberGrant.GetAnnotations())
-		role := memberGrant.GetEntitlement().GetResource().GetId().GetResource()
-		got = append(got, fmt.Sprintf("%s immutable=%t", role, grantAnnos.Contains(&v2.GrantImmutable{})))
+		target := memberGrant.GetEntitlement().GetResource().GetId()
+		got = append(got, fmt.Sprintf("%s:%s immutable=%t", target.GetResourceType(), target.GetResource(), grantAnnos.Contains(&v2.GrantImmutable{})))
 	}
 	slices.Sort(got)
-	want := []string{"Administrator immutable=false", "Read Computers immutable=true", "Read Users immutable=true"}
+	want := []string{"privilege:Read Computers immutable=true", "privilege:Read Users immutable=true", "role:Administrator immutable=false"}
 	if !slices.Equal(got, want) {
 		t.Errorf("grants = %v, want %v", got, want)
+	}
+}
+
+// With splitPrivileges off, a group's privileges are role grants and Custom isn't a role.
+func TestGroupGrants_SplitPrivilegesOffEmitsPrivilegesAsRoles(t *testing.T) {
+	testCases := []struct {
+		name  string
+		group client.Group
+		want  []string
+	}{
+		{
+			name: "built-in set",
+			group: client.Group{
+				BaseType:     client.BaseType{ID: 31, Name: "group31"},
+				PrivilegeSet: privilegeSetAdministrator,
+				Privileges:   client.Privileges{JSSObjects: []string{"Read Users", "Not In Catalog"}, Recon: []string{"Read Computers"}},
+			},
+			want: []string{"role:Administrator|group:31", "role:Read Computers|group:31", "role:Read Users|group:31"},
+		},
+		{
+			name: "Custom set",
+			group: client.Group{
+				BaseType:     client.BaseType{ID: 30, Name: "group30"},
+				PrivilegeSet: privilegeSetCustom,
+				Privileges:   client.Privileges{JSSObjects: []string{"Read Users", "Not In Catalog"}, Recon: []string{"Read Computers"}},
+				Site:         client.BaseType{ID: 3},
+				Members:      []client.BaseType{{ID: 10}},
+			},
+			want: []string{"group:30|userAccount:10", "role:Read Computers|group:30", "role:Read Users|group:30", "site:3|group:30"},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newAdminFixture(t, nil, []client.Group{testCase.group})
+			fixture.catalog = []string{"Delete Users", "Read Computers", "Read Users"}
+			builder := newGroupBuilder(fixture.client(), true, true, true, false)
+
+			grants, _ := collectGrants(t, builder.Grants, groupPrincipal(t, testCase.group.ID), newMemorySessionStore())
+
+			// Each grant as "<target type>:<target id>|<principal type>:<principal id>".
+			got := make([]string, 0, len(grants))
+			for _, groupGrant := range grants {
+				target := groupGrant.GetEntitlement().GetResource().GetId()
+				principal := groupGrant.GetPrincipal().GetId()
+				got = append(got, fmt.Sprintf("%s:%s|%s:%s", target.GetResourceType(), target.GetResource(), principal.GetResourceType(), principal.GetResource()))
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, testCase.want) {
+				t.Errorf("grants = %v, want %v", got, testCase.want)
+			}
+		})
 	}
 }
