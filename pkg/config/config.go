@@ -69,10 +69,9 @@ var (
 		field.WithDisplayName("Split privilege sets and privileges"),
 		field.WithDescription(
 			"Changes the resource model: individual privileges move from Role to their own Privilege resource type, "+
-				"and C1 replaces their entitlements and grants after you confirm the sync's data drop. "+
-				"Select the Privilege resource type before turning this on, otherwise syncs that include Role fail.",
+				"and C1 replaces their entitlements and grants. "+
+				"Select the Privilege resource type before turning this on.",
 		),
-		field.WithSuggestedValue(true),
 	)
 
 	// ConfigurationFields defines the external configuration required for the

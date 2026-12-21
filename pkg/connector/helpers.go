@@ -159,13 +159,13 @@ func updateRolePrincipal(ctx context.Context, jamfClient *client.Client, jamfPri
 	return jamfClient.UpdateGroupPrivileges(ctx, jamfPrincipal.id, jamfPrincipal.name, privilegeSet, privileges)
 }
 
-// heldPrivilegeSet returns the built-in set, Custom if splitPrivileges is on and it holds more than Read License Information,
+// heldPrivilegeSet returns the built-in set, Custom if includeCustom and it holds more than Read License Information,
 // or "" (no set to show).
-func heldPrivilegeSet(privilegeSet string, privileges *client.Privileges, splitPrivileges bool) string {
+func heldPrivilegeSet(privilegeSet string, privileges *client.Privileges, includeCustom bool) string {
 	switch {
 	case slices.Contains(privilegeSets, privilegeSet):
 		return privilegeSet
-	case splitPrivileges && privilegeSet == privilegeSetCustom &&
+	case includeCustom && privilegeSet == privilegeSetCustom &&
 		slices.ContainsFunc(privileges.All(), func(privilege string) bool { return privilege != privilegeReadLicenseInformation }):
 		return privilegeSetCustom
 	default:

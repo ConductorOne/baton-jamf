@@ -88,15 +88,17 @@ Role and privilege Grant/Revoke set or clear a `userAccount` or `group`'s
 access. A principal shows its built-in set and, with `--jamf-split-privileges`
 on, `Custom` when it holds individual privileges besides
 `Read License Information`. Granting a built-in set displaces whichever role
-the principal previously held. Revoking a role moves the principal to `Custom`
-with only the `Read License Information` privilege, which can't be revoked
-itself. Individual privileges can only be granted while the principal's
+the principal previously held. Revoking a built-in set moves the principal to
+`Custom` with only the `Read License Information` privilege, which can't be
+revoked itself. Revoking an individual privilege removes only that privilege.
+Individual privileges can only be granted while the principal's
 `privilege_set` is already `Custom`: Revoke the current role first (which moves
 it to Custom), then Grant the individual privileges — granting a built-in set
 again later leaves Custom and discards those individual privileges. With
 `--jamf-split-privileges` on, revoking `Custom` works the same way, and
-granting `Custom` fails with `"Custom" can't be granted directly; revoke the
-principal's current role, then grant the individual privileges`. A principal
+granting `Custom` to a principal that doesn't hold it fails with
+`"Custom" can't be granted directly; revoke the principal's current role, then
+grant the individual privileges`. A principal
 with a built-in set already holds each of its privileges: granting one succeeds
 without a change, and revoking one fails with `its privilege set includes it;
 change the privilege set instead`. Changing the role or privileges of a Group
@@ -111,25 +113,21 @@ every individual privilege from the `role` resource type to its own `privilege`
 resource type: C1 deletes their `role` entitlements and grants and creates new
 `privilege` ones, and the entitlements' settings and grant history don't carry
 over. Turning it off moves them back to `role`; don't count on their earlier
-settings or grant history coming back. C1 holds the first sync after either
-change behind a "drop detected" banner and applies it only after someone clicks
-**Confirm changes** there.
+settings or grant history coming back. C1 holds the first sync after turning
+it on, or after turning it off while `privilege` is still selected, behind a
+"drop detected" banner and applies it only after someone clicks **Confirm
+changes** there.
 
-New cloud-hosted connectors created in C1 start with it on and the `privilege`
-resource type selected. Existing connectors, self-hosted
-connectors, and connectors created through the C1 API or Terraform without
-setting the field keep it off (privileges stay in `role`) until it is turned on.
-The settings form of an existing connector can show it checked anyway; clear it
-before saving to keep the current model.
-
-To turn it on for an existing connector, select the `privilege` resource type in
-the connector's sync configuration, then turn the field on. Selecting
+It's off by default. On a new connector, turn it on before the first sync,
+when there's nothing to replace yet. To turn it on, select the `privilege`
+resource type in the connector's sync configuration, then turn the field on.
+Selecting
 `privilege` while the field is off changes nothing. If the field is on while
 `role` is synced and `privilege` isn't, the sync fails in Validate with
 `InvalidArgument`:
 `"Split privilege sets and privileges" is on but the Privilege resource type isn't selected`.
-A self-hosted connector running as a service gets its resource types from C1
-with each sync, so it can't detect this: its sync removes every individual
+A self-hosted connector running as a service doesn't show this error: select
+`privilege` before turning the field on, or the sync removes every individual
 privilege and who holds it, and nothing replaces them. A run not connected to C1
 that sets `--sync-resource-types` must include `privilege` when it includes
 `role`.
@@ -218,7 +216,7 @@ baton resources
 - Groups
 - User Accounts
 - User Groups
-- Roles (the built-in privilege sets, plus individual privileges unless `--jamf-split-privileges` is on)
+- Roles (the built-in privilege sets, plus individual privileges with `--jamf-split-privileges` off, or `Custom` with it on)
 - Privileges (only with `--jamf-split-privileges` on)
 - Sites
 - Managed Devices — opt-in in C1, for cloud-hosted and self-hosted connectors
@@ -263,7 +261,7 @@ Flags:
       --instance-url string                 required: Base URL of your Jamf Pro instance, including https:// (for example https://yourcompany.jamfcloud.com) ($BATON_INSTANCE_URL)
       --jamf-client-id string               required: Client ID of a Jamf Pro API client ($BATON_JAMF_CLIENT_ID)
       --jamf-client-secret string           required: Client secret of a Jamf Pro API client ($BATON_JAMF_CLIENT_SECRET)
-      --jamf-split-privileges               Changes the resource model: individual privileges move from Role to their own Privilege resource type, and C1 replaces their entitlements and grants after you confirm the sync's data drop. Select the Privilege resource type before turning this on, otherwise syncs that include Role fail. ($BATON_JAMF_SPLIT_PRIVILEGES)
+      --jamf-split-privileges               Changes the resource model: individual privileges move from Role to their own Privilege resource type, and C1 replaces their entitlements and grants. Select the Privilege resource type before turning this on. ($BATON_JAMF_SPLIT_PRIVILEGES)
       --log-format string                   The output format for logs: json, console ($BATON_LOG_FORMAT) (default "json")
       --log-level string                    The log level: debug, info, warn, error ($BATON_LOG_LEVEL) (default "info")
       --password string                     required: Password for your Jamf Pro instance ($BATON_PASSWORD)
