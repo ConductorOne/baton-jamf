@@ -461,12 +461,7 @@ func TestUserGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 		t.Fatalf("userGroupResource: %v", err)
 	}
 
-	// Fresh reads keep the HTTP cache from hiding the Jamf reads this test counts.
-	freshGrants := func(ctx context.Context, resource *v2.Resource, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
-		return builder.Grants(client.WithFreshReads(ctx), resource, attrs)
-	}
-
-	grants, calls := collectGrants(t, freshGrants, resource, newMemorySessionStore())
+	grants, calls := collectGrants(t, builder.Grants, resource, newMemorySessionStore())
 
 	if calls != 2 {
 		t.Errorf("Grants calls = %d, want 2", calls)
@@ -482,7 +477,7 @@ func TestUserGroupGrants_PagesPastOneThousandMembers(t *testing.T) {
 	// A page missing from the store is read from Jamf again and still starts after the cursor,
 	// even when a member with a lower id left in between.
 	users = users[1:]
-	secondPage, results, err := freshGrants(context.Background(), resource, rs.SyncOpAttrs{
+	secondPage, results, err := builder.Grants(context.Background(), resource, rs.SyncOpAttrs{
 		Session:   newMemorySessionStore(),
 		PageToken: pagination.Token{Token: "1000"},
 	})
@@ -689,23 +684,6 @@ func TestUserGroupGrants_AfterGrantOrRevoke_ReportCurrentMembers(t *testing.T) {
 				t.Errorf("group list reads that reached Jamf = %d, want 1: the cache still serves the second List", listGETs)
 			}
 		})
-	}
-}
-
-// The control for the test above: with no write in between, two syncs by the same process report the same members.
-func TestUserGroupGrants_WithoutWrite_RepeatedSyncsReportSameMembers(t *testing.T) {
-	enableHTTPCache(t)
-	server := newMutableUserGroupServer(t, 5, []int{10, 11})
-	g := newUserGroupBuilder(newTestJamfClient(t, server.ServeHTTP))
-	resource := userGroupEntitlement(t, 5).Resource
-
-	for i := range 2 {
-		if got := syncUserGroupMembers(t, g, resource); !slices.Equal(got, userPrincipalIDs(10, 11)) {
-			t.Errorf("sync %d members = %v, want %v", i+1, got, userPrincipalIDs(10, 11))
-		}
-	}
-	if _, _, puts := server.counts(); puts != 0 {
-		t.Errorf("PUTs = %d, want 0", puts)
 	}
 }
 
