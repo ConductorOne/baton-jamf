@@ -49,7 +49,7 @@ var (
 		Traits: []v2.ResourceType_Trait{
 			v2.ResourceType_TRAIT_ROLE,
 		},
-		Annotations: annotations.New(&v2.SkipEntitlements{}, &v2.SkipGrants{}),
+		Annotations: annotations.New(&v2.SkipEntitlementsAndGrants{}),
 	}
 	privilegeResourceType = &v2.ResourceType{
 		Id:          "privilege",
@@ -57,7 +57,7 @@ var (
 		Traits: []v2.ResourceType_Trait{
 			v2.ResourceType_TRAIT_ROLE,
 		},
-		Annotations: annotations.New(&v2.SkipEntitlements{}, &v2.SkipGrants{}),
+		Annotations: annotations.New(&v2.SkipEntitlementsAndGrants{}),
 	}
 	managedDeviceResourceType = &v2.ResourceType{
 		Id:          "managedDevice",

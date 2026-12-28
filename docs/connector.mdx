@@ -144,6 +144,8 @@ Without the Administrator privilege set, Jamf only lets an account or API client
 
 A missing privilege fails the sync or the operation with a permission error.
 
+A self-hosted connector running as a service doesn't see which resource types are selected in C1, so syncing **User Accounts** or **Groups** also reads their roles and privileges, which needs `Read API Roles`. To skip those reads, set `BATON_SYNC_RESOURCE_TYPES` to the resource types selected in C1.
+
 ## Configure the Jamf connector
 
 <Warning>
@@ -293,7 +295,8 @@ stringData:
   # Optional: only needed if provisioning accounts. Defaults to "user".
   # BATON_CREATE_ACCOUNT_RESOURCE_TYPE: <"user" or "userAccount">
 
-  # Optional. Select the Privilege resource type first (see the warning above): moves individual privileges from Role to their own Privilege resource type.
+  # Optional: moves individual privileges from Role to their own Privilege resource type (see the warning above).
+  # Existing connectors: select the Privilege resource type in C1 first; new connectors need no selection. Restart the connector after changing it.
   # BATON_JAMF_SPLIT_PRIVILEGES: "true"
 ```
 

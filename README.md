@@ -58,6 +58,12 @@ Without the Administrator privilege set, Jamf only lets an account or API client
 
 A missing privilege fails the sync or the operation with a permission error.
 
+A self-hosted connector running as a service doesn't see which resource types
+are selected in C1, so syncing user accounts or groups also reads their roles and
+privileges, which needs `Read API Roles`. To skip those reads, set
+`--sync-resource-types` (`$BATON_SYNC_RESOURCE_TYPES`) to the resource types
+selected in C1.
+
 Group Grant/Revoke adds or removes a `userAccount` from an admin account
 group's member list. Only Group Access accounts can usefully be granted
 membership — a Full or Site Access account's rights come from its own
@@ -139,7 +145,7 @@ Requests per full sync:
 | Resource type | Requests |
 |---|---|
 | `user` | max(1, ⌈users / 1000⌉) |
-| `userAccount` | max(1, ⌈accounts / 100⌉), plus max(1, ⌈accounts / 10⌉) and one read per account when `role` is synced, or `privilege` with `--jamf-split-privileges` on |
+| `userAccount` | max(1, ⌈accounts / 100⌉), plus max(1, ⌈accounts / 10⌉) and one read per account when `role` is synced, or `privilege` with `--jamf-split-privileges` on; a self-hosted service makes these reads unless `--sync-resource-types` leaves out `role` and `privilege` |
 | `group` | 1, plus one read per group |
 | `userGroup` | 1, plus one read per user group |
 | `site` | 1, plus per site ⌈users / 1000⌉ + 1, ⌈user groups / 1000⌉ + 1 and max(1, ⌈accounts / 100⌉), each only when `user`, `userGroup` or `userAccount` is synced |
