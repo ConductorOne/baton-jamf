@@ -64,6 +64,16 @@ var (
 		field.WithDefaultValue("user"),
 	).ExportAs(field.ExportTargetGUI)
 
+	SplitPrivilegesField = field.BoolField(
+		"jamf-split-privileges",
+		field.WithDisplayName("Split privilege sets and privileges"),
+		field.WithDescription(
+			"Changes the resource model: individual privileges move from Role to their own Privilege resource type, "+
+				"and C1 replaces their entitlements and grants. "+
+				"Select the Privilege resource type before turning this on.",
+		),
+	)
+
 	// ConfigurationFields defines the external configuration required for the
 	// connector to run.
 	ConfigurationFields = []field.SchemaField{
@@ -71,6 +81,7 @@ var (
 		PasswordField,
 		InstanceUrlField,
 		CreateAccountResourceTypeField,
+		SplitPrivilegesField,
 		ClientIDField,
 		ClientSecretField,
 	}
@@ -92,14 +103,14 @@ var Config = field.NewConfiguration(
 			Name:        UsernamePasswordGroup,
 			DisplayName: "Username and password",
 			HelpText:    "Authenticate as a local Jamf Pro account.",
-			Fields:      []field.SchemaField{UsernameField, PasswordField, InstanceUrlField, CreateAccountResourceTypeField},
+			Fields:      []field.SchemaField{UsernameField, PasswordField, InstanceUrlField, CreateAccountResourceTypeField, SplitPrivilegesField},
 			Default:     true,
 		},
 		{
 			Name:        APIClientGroup,
 			DisplayName: "API client",
 			HelpText:    "Authenticate with a Jamf Pro API client and the API roles assigned to it.",
-			Fields:      []field.SchemaField{ClientIDField, ClientSecretField, InstanceUrlField, CreateAccountResourceTypeField},
+			Fields:      []field.SchemaField{ClientIDField, ClientSecretField, InstanceUrlField, CreateAccountResourceTypeField, SplitPrivilegesField},
 		},
 	}),
 )

@@ -141,6 +141,12 @@
       }
     },
     {
+      "name": "jamf-split-privileges",
+      "displayName": "Split privilege sets and privileges",
+      "description": "Changes the resource model: individual privileges move from Role to their own Privilege resource type, and C1 replaces their entitlements and grants. Select the Privilege resource type before turning this on.",
+      "boolField": {}
+    },
+    {
       "name": "jamf-client-id",
       "displayName": "API Client ID",
       "description": "Client ID of a Jamf Pro API client",
@@ -176,7 +182,8 @@
         "username",
         "password",
         "instance-url",
-        "create-account-resource-type"
+        "create-account-resource-type",
+        "jamf-split-privileges"
       ],
       "default": true
     },
@@ -188,7 +195,8 @@
         "jamf-client-id",
         "jamf-client-secret",
         "instance-url",
-        "create-account-resource-type"
+        "create-account-resource-type",
+        "jamf-split-privileges"
       ]
     }
   ]

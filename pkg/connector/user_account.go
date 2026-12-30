@@ -13,14 +13,25 @@ import (
 	"github.com/conductorone/baton-sdk/pkg/crypto"
 	rs "github.com/conductorone/baton-sdk/pkg/types/resource"
 	"github.com/conductorone/baton-sdk/pkg/uhttp"
+	"github.com/grpc-ecosystem/go-grpc-middleware/logging/zap/ctxzap"
+	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 type userAccountBuilder struct {
-	resourceType *v2.ResourceType
-	client       *client.Client
+	resourceType    *v2.ResourceType
+	client          *client.Client
+	syncRoles       bool
+	syncPrivileges  bool
+	splitPrivileges bool
 }
+
+var _ connectorbuilder.TypeScopedGrantsSyncer = (*userAccountBuilder)(nil)
+
+// accountRolesPageSize keeps a page of accounts holding every privilege (10 × ~528 grants of ~270 bytes,
+// about 1.5 MB) well under gRPC's 4 MiB response limit.
+const accountRolesPageSize = 10
 
 // Valid values Jamf accepts for an admin account's privilege_set.
 const (
@@ -35,11 +46,8 @@ const (
 	// enabled account (as opposed to "Disabled").
 	enabledValue = "Enabled"
 
-	// accessLevelGroupAccess is the Jamf Classic API access_level value
-	// meaning an account's rights come entirely from the groups it belongs
-	// to — its own privilege_set is not evaluated. See role.go's Grant/Revoke
-	// guard and group.go's Grant guard, both of which reject provisioning
-	// that would be misleading for an account in this state.
+	// accessLevelGroupAccess accounts get their rights from their groups, not their own privilege_set;
+	// getRolePrincipal rejects role and privilege provisioning for them.
 	accessLevelGroupAccess = "Group Access"
 	accessLevelFullAccess  = "Full Access"
 )
@@ -117,8 +125,54 @@ func (ua *userAccountBuilder) Entitlements(_ context.Context, _ *v2.Resource, _ 
 	return nil, nil, nil
 }
 
+// Grants is unused: GrantsForResourceType emits the accounts' role and privilege grants.
 func (ua *userAccountBuilder) Grants(_ context.Context, _ *v2.Resource, _ rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
 	return nil, nil, nil
+}
+
+// GrantsForResourceType emits each account's privilege set and individual privileges from its detail; groups' come
+// from the group Grants.
+func (ua *userAccountBuilder) GrantsForResourceType(ctx context.Context, _ string, attrs rs.SyncOpAttrs) ([]*v2.Grant, *rs.SyncOpResults, error) {
+	if !ua.syncRoles && !ua.syncPrivileges {
+		return nil, nil, nil
+	}
+
+	// The accounts and detail reads below supply the annotations.
+	var catalog map[string]struct{}
+	if ua.syncPrivileges {
+		var err error
+		catalog, _, err = privilegeCatalogSet(ctx, attrs.Session, ua.client)
+		if err != nil {
+			return nil, nil, fmt.Errorf("baton-jamf: list account grants: %w", err)
+		}
+	}
+	accounts, nextPage, annos, err := ua.client.GetProAccounts(ctx, "", attrs.PageToken.Token, accountRolesPageSize)
+	if err != nil {
+		return nil, nil, fmt.Errorf("baton-jamf: list account grants: %w", err)
+	}
+
+	var grants []*v2.Grant
+	for _, account := range accounts {
+		// The accounts list has no privileges; only the account detail does.
+		detail, detailAnnos, err := ua.client.GetUserAccountDetails(ctx, account.ID)
+		if client.IsNotFoundError(err) {
+			ctxzap.Extract(ctx).Debug("baton-jamf: account deleted since it was listed; skipping its privileges",
+				zap.Int("account_id", account.ID))
+			continue
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("baton-jamf: read account %d detail: %w", account.ID, err)
+		}
+		annos = detailAnnos
+		accountID := &v2.ResourceId{ResourceType: userAccountResourceType.Id, Resource: strconv.Itoa(account.ID)}
+		if held := heldPrivilegeSet(detail.PrivilegeSet, &detail.Privileges, ua.splitPrivileges); ua.syncRoles && held != "" {
+			grants = append(grants, roleGrant(held, accountID))
+		}
+		if ua.syncPrivileges {
+			grants = append(grants, principalPrivilegeGrants(accountID, detail.PrivilegeSet, &detail.Privileges, catalog, ua.splitPrivileges)...)
+		}
+	}
+	return grants, &rs.SyncOpResults{NextPageToken: nextPage, Annotations: annos}, nil
 }
 
 // userAccountCreationSchema declares the C1 UI form fields for creating a
@@ -286,9 +340,12 @@ func (ua *userAccountBuilder) Delete(ctx context.Context, resourceID *v2.Resourc
 	return writeAnnos, nil
 }
 
-func newUserAccountBuilder(jamfClient *client.Client) *userAccountBuilder {
+func newUserAccountBuilder(jamfClient *client.Client, syncRoles, syncPrivileges, splitPrivileges bool) *userAccountBuilder {
 	return &userAccountBuilder{
-		resourceType: userAccountResourceType,
-		client:       jamfClient,
+		resourceType:    userAccountResourceType,
+		client:          jamfClient,
+		syncRoles:       syncRoles,
+		syncPrivileges:  syncPrivileges,
+		splitPrivileges: splitPrivileges,
 	}
 }

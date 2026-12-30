@@ -8,6 +8,7 @@ type Jamf struct {
 	Password                  string `mapstructure:"password"`
 	InstanceUrl               string `mapstructure:"instance-url"`
 	CreateAccountResourceType string `mapstructure:"create-account-resource-type"`
+	JamfSplitPrivileges       bool   `mapstructure:"jamf-split-privileges"`
 	JamfClientId              string `mapstructure:"jamf-client-id"`
 	JamfClientSecret          string `mapstructure:"jamf-client-secret"`
 }
