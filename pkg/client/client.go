@@ -64,19 +64,20 @@ type Client struct {
 	tokenSource *TokenSource
 }
 
-// freshReadsContextKey marks a context as requiring GET requests to bypass
-// the HTTP client's response cache (default TTL: one hour — see uhttp's
-// gocache.go cacheTTLDefault). Sync reads benefit from that cache and are
-// unaffected; provisioning paths wrap their ctx with WithFreshReads because a
-// stale GET there can produce a wrong idempotency decision or a PUT built
-// from stale data.
+// freshReadsContextKey marks a context as requiring GET requests to skip the
+// response cache lookup (default TTL: one hour — see uhttp's gocache.go
+// cacheTTLDefault); the response is still stored. Sync reads keep using the
+// cache, except the user group detail read, which is always fresh. A stale
+// GET can produce a wrong idempotency decision, a PUT built from stale data,
+// or a sync reporting a group's members from before a write.
 type freshReadsContextKey struct{}
 
 // WithFreshReads returns a context that causes GET requests issued through
-// this client to bypass the response cache. Provisioning entry points
-// (Grant, Revoke, CreateAccount, Delete) wrap their ctx with this at the top
-// of the method; sync code paths (List, Entitlements, Grants) must not, so
-// they keep benefiting from the cache.
+// this client to skip the response cache lookup; the response is still
+// stored. Provisioning entry points (Grant, Revoke, CreateAccount, Delete)
+// wrap their ctx with this at the top of the method; sync code paths (List,
+// Entitlements, Grants) must not, so they keep benefiting from the cache.
+// GetUserGroupDetails applies it itself, see there.
 func WithFreshReads(ctx context.Context) context.Context {
 	return context.WithValue(ctx, freshReadsContextKey{}, true)
 }
@@ -258,7 +259,9 @@ func (c *Client) GetBaseUserGroups(ctx context.Context) ([]UserGroup, annotation
 	return target.UserGroups, annos, nil
 }
 
-// GetUserGroupDetails returns Jamf user group details.
+// GetUserGroupDetails returns Jamf user group details, always read from Jamf rather than the HTTP response cache.
+// The cache still stores every GET 200, including the pre-write read in Grant and Revoke, and a PUT doesn't evict
+// that entry, so a cached read here would give the next sync the members from before the write.
 func (c *Client) GetUserGroupDetails(ctx context.Context, userGroupId int) (*UserGroup, annotations.Annotations, error) {
 	url, err := c.getUrl(fmt.Sprintf(userGroupUrlPath, userGroupId))
 	if err != nil {
@@ -266,7 +269,7 @@ func (c *Client) GetUserGroupDetails(ctx context.Context, userGroupId int) (*Use
 	}
 
 	var target UserGroupResponse
-	annos, err := c.doRequest(ctx, url, &target)
+	annos, err := c.doRequest(WithFreshReads(ctx), url, &target)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -650,8 +653,8 @@ func (c *Client) doRequestWithJSONMethod(
 // Pro API) — same auth/retry/decode behavior, differing only in how reqBody
 // is encoded onto the wire.
 //
-// GET requests made with a ctx wrapped by WithFreshReads bypass the HTTP
-// wrapper's response cache (uhttp.WithNoCache) — see WithFreshReads.
+// GET requests made with a ctx wrapped by WithFreshReads skip the HTTP
+// wrapper's response cache lookup (uhttp.WithNoCache) — see WithFreshReads.
 func (c *Client) doRequestWithMethodAndBodyEncoding(
 	ctx context.Context,
 	method string,
